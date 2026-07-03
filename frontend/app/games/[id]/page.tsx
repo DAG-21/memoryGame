@@ -30,6 +30,19 @@ export default function GameBoardPage({ params }: { params: Promise<{ id: string
   const prevStatus = useRef<string | null>(null);
   const confettiRef = useRef<DuelConfettiHandle | null>(null);
   const confettiEnabled = useRef(true);
+  // On desktop-sized viewports the board is capped to fit the screen with
+  // no scrolling (see gridMax below). Below that, the layout stacks
+  // vertically and scrolls instead, so the height cap is dropped. Starts
+  // undefined (matches the server-rendered, unconstrained markup) and is
+  // only set after mount to avoid a hydration mismatch.
+  const [desktopLayout, setDesktopLayout] = useState(false);
+
+  useEffect(() => {
+    const check = () => setDesktopLayout(window.innerWidth >= 768);
+    check();
+    window.addEventListener("resize", check);
+    return () => window.removeEventListener("resize", check);
+  }, []);
 
   useEffect(() => {
     confettiEnabled.current = typeof window !== "undefined" && localStorage.getItem("duel:confetti") !== "0";
@@ -197,10 +210,17 @@ export default function GameBoardPage({ params }: { params: Promise<{ id: string
   const winner = winners.length === 1 ? winners[0] : null;
   const loser = winner ? game.players.find((p) => p.playerId !== winner.playerId) : null;
 
-  const gridMax = `min(${bMax}, calc(100vh - 260px))`;
+  // On desktop the grid is capped by both width and available viewport
+  // height so the whole board fits with no scrolling. On narrower/shorter
+  // screens (stacked layout, see below) only the width cap applies and the
+  // page scrolls instead - cramming a 10x10 board's height into a phone
+  // screen would make every card unusably tiny.
+  const gridMax = desktopLayout ? `min(${bMax}, calc(100vh - 260px))` : bMax;
 
   return (
-    <div className={`duel-scope fixed inset-0 flex flex-col overflow-hidden px-5 py-4 ${duel.variable}`}>
+    <div
+      className={`duel-scope fixed inset-0 flex flex-col overflow-y-auto px-3 py-3 sm:px-5 sm:py-4 md:overflow-hidden ${duel.variable}`}
+    >
       <div
         className="duel-blob"
         style={{ top: -120, left: -100, width: 420, height: 420, background: "radial-gradient(circle at 30% 30%, #7C5CFF, transparent 70%)", opacity: 0.5 }}
@@ -216,15 +236,15 @@ export default function GameBoardPage({ params }: { params: Promise<{ id: string
 
       <DuelConfetti ref={confettiRef} />
 
-      <div className="relative z-[2] mx-auto w-full max-w-[1000px] flex-none text-center">
-        <div className="flex items-center justify-center gap-2.5">
-          <span className="text-2xl">🃏</span>
-          <h1 className="m-0 text-2xl font-bold leading-none tracking-tight">Memory Duel</h1>
+      <div className="relative z-[2] mx-auto w-full max-w-[1000px] flex-none pr-20 text-center sm:pr-24">
+        <div className="flex items-center justify-center gap-2 sm:gap-2.5">
+          <span className="text-xl sm:text-2xl">🃏</span>
+          <h1 className="m-0 text-xl font-bold leading-none tracking-tight sm:text-2xl">Memory Duel</h1>
         </div>
-        <p className="mt-1 text-xs font-normal text-[#B7AFD6]">Two players. Flip smart — or take the penalty.</p>
+        <p className="mt-1 hidden text-xs font-normal text-[#B7AFD6] sm:block">Two players. Flip smart — or take the penalty.</p>
         <button
           onClick={handleNewGame}
-          className="duel-btn-ghost absolute right-0 top-0 rounded-xl px-3.5 py-2 text-xs font-semibold"
+          className="duel-btn-ghost absolute right-0 top-0 rounded-xl px-2.5 py-1.5 text-[11px] font-semibold sm:px-3.5 sm:py-2 sm:text-xs"
         >
           New game
         </button>
@@ -236,19 +256,31 @@ export default function GameBoardPage({ params }: { params: Promise<{ id: string
         </div>
       )}
 
-      <div className="relative z-[2] mx-auto flex w-full min-h-0 max-w-[1240px] flex-1 items-center justify-center gap-4">
-        <div className="w-52 flex-none xl:w-60">
-          <PlayerPanel
-            player={p1}
-            color={SLOT_COLOR[0]}
-            align="left"
-            active={game.status === "active" && game.currentTurnPlayerId === p1.playerId}
-            dimmed={game.status === "active" && game.currentTurnPlayerId !== p1.playerId}
-            limit={game.penaltyLimit}
-          />
+      <div className="relative z-[2] mx-auto flex w-full min-h-0 max-w-[1240px] flex-1 flex-col items-center justify-center gap-3 md:flex-row md:gap-4">
+        <div className="flex w-full gap-3 md:w-52 md:flex-none md:gap-0 xl:w-60">
+          <div className="flex-1 md:flex-none">
+            <PlayerPanel
+              player={p1}
+              color={SLOT_COLOR[0]}
+              align="left"
+              active={game.status === "active" && game.currentTurnPlayerId === p1.playerId}
+              dimmed={game.status === "active" && game.currentTurnPlayerId !== p1.playerId}
+              limit={game.penaltyLimit}
+            />
+          </div>
+          <div className="flex-1 md:hidden">
+            <PlayerPanel
+              player={p2}
+              color={SLOT_COLOR[1]}
+              align="right"
+              active={game.status === "active" && game.currentTurnPlayerId === p2.playerId}
+              dimmed={game.status === "active" && game.currentTurnPlayerId !== p2.playerId}
+              limit={game.penaltyLimit}
+            />
+          </div>
         </div>
 
-        <div className="flex h-full min-h-0 max-w-[820px] flex-1 flex-col items-center justify-center gap-3">
+        <div className="flex h-full min-h-0 w-full max-w-[820px] flex-1 flex-col items-center justify-center gap-3">
           {game.status === "active" && (
             <div
               className="mx-auto flex w-full max-w-[640px] flex-none flex-col items-center justify-center gap-2 rounded-2xl border px-4.5 py-3 transition-all"
@@ -257,9 +289,9 @@ export default function GameBoardPage({ params }: { params: Promise<{ id: string
                 borderColor: game.currentTurnPlayerId === p1.playerId ? "rgba(255,92,138,.3)" : "rgba(77,212,255,.3)",
               }}
             >
-              <span className="text-center text-[15px] font-semibold">{message}</span>
+              <span className="text-center text-sm font-semibold sm:text-[15px]">{message}</span>
               {oneFlipped && (
-                <div className="mt-0.5 flex items-center gap-2.5">
+                <div className="mt-0.5 flex flex-wrap items-center justify-center gap-2 sm:gap-2.5">
                   <span className="text-xs font-semibold text-[#FFC94D]">⚠ A wrong 2nd flip = penalty</span>
                   <button onClick={handleStop} disabled={flipping} className="duel-btn-ghost rounded-[10px] px-4 py-2 text-[13px] font-bold">
                     Play it safe → pass turn
@@ -348,7 +380,7 @@ export default function GameBoardPage({ params }: { params: Promise<{ id: string
           </p>
         </div>
 
-        <div className="w-52 flex-none xl:w-60">
+        <div className="hidden md:block md:w-52 md:flex-none xl:w-60">
           <PlayerPanel
             player={p2}
             color={SLOT_COLOR[1]}
@@ -362,7 +394,7 @@ export default function GameBoardPage({ params }: { params: Promise<{ id: string
 
       {game.status === "completed" && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0c071c]/72 p-6 backdrop-blur-md">
-            <div className="duel-panel w-full max-w-[440px] bg-[#1e163af5] p-[34px] text-center shadow-[0_30px_80px_rgba(0,0,0,0.5)]">
+            <div className="duel-panel max-h-[90vh] w-full max-w-[440px] overflow-y-auto bg-[#1e163af5] p-6 text-center shadow-[0_30px_80px_rgba(0,0,0,0.5)] sm:p-[34px]">
               <div className="text-[52px] leading-none">{isTie ? "🤝" : "🏆"}</div>
               <h2
                 className="mb-1 mt-3.5 text-2xl font-bold"

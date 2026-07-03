@@ -36,7 +36,7 @@ export default function LeaderboardPage() {
       )}
 
       {stats && (
-        <div className="grid grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <StatTile icon="🏁" label="Completed games" value={stats.totalCompletedGames} />
           <StatTile icon="⏱️" label="Avg. duration" value={`${Math.round(stats.avgDurationMs / 1000)}s`} />
           <StatTile icon="🔁" label="Avg. moves / game" value={stats.avgMovesPerGame} />
@@ -56,7 +56,7 @@ export default function LeaderboardPage() {
               </div>
               <Avatar id={r.playerId} name={r.name} size={40} />
               <div className="min-w-0 flex-1">
-                <div className="flex items-baseline justify-between gap-2">
+                <div className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-2">
                   <span className="truncate font-display font-semibold text-white">{r.name}</span>
                   <span className="text-xs text-slate-400">
                     {r.totalWins}/{r.totalGames} wins · {r.totalPairsWon} pairs · {r.avgPairsPerGame} avg

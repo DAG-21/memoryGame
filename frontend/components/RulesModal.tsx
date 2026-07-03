@@ -11,7 +11,7 @@ const RULES = [
 export default function RulesModal({ onClose }: { onClose: () => void }) {
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-[#0c071c]/72 p-6 backdrop-blur-md">
-      <div className="duel-panel w-full max-w-[460px] bg-[#1e163afa] p-[30px] shadow-[0_30px_80px_rgba(0,0,0,0.5)]">
+      <div className="duel-panel max-h-[90vh] w-full max-w-[460px] overflow-y-auto bg-[#1e163afa] p-6 shadow-[0_30px_80px_rgba(0,0,0,0.5)] sm:p-[30px]">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="m-0 text-xl font-bold">🃏 Welcome to Memory Duel</h2>
           <button

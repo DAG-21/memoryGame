@@ -71,7 +71,7 @@ export default function DuelSetupPage() {
   }
 
   return (
-    <div className={`duel-scope px-5 pb-12 pt-7 ${duel.variable}`}>
+    <div className={`duel-scope px-3 pb-8 pt-5 sm:px-5 sm:pb-12 sm:pt-7 ${duel.variable}`}>
       <div className="relative min-h-screen overflow-hidden">
         <div
           className="duel-blob"
@@ -88,16 +88,16 @@ export default function DuelSetupPage() {
 
         <div className="relative z-[2] mx-auto max-w-[1000px]">
           <div className="mb-6 text-center">
-            <div className="flex items-center justify-center gap-3">
-              <span className="text-3xl">🃏</span>
-              <h1 className="m-0 text-[34px] font-bold leading-none tracking-tight">Memory Duel</h1>
+            <div className="flex items-center justify-center gap-2 sm:gap-3">
+              <span className="text-2xl sm:text-3xl">🃏</span>
+              <h1 className="m-0 text-2xl font-bold leading-none tracking-tight sm:text-[34px]">Memory Duel</h1>
             </div>
-            <p className="mt-1.5 text-[15px] font-normal text-[#B7AFD6]">
+            <p className="mt-1.5 text-sm font-normal text-[#B7AFD6] sm:text-[15px]">
               Two players. Flip smart — or take the penalty.
             </p>
           </div>
 
-          <div className="duel-panel mx-auto mt-2 max-w-[560px] bg-white/5 p-7 shadow-[0_24px_60px_rgba(10,5,30,0.4)]">
+          <div className="duel-panel mx-auto mt-2 max-w-[560px] bg-white/5 p-5 shadow-[0_24px_60px_rgba(10,5,30,0.4)] sm:p-7">
             {error && (
               <div className="mb-5 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
                 {error}
@@ -107,7 +107,7 @@ export default function DuelSetupPage() {
             <label className="mb-2.5 block text-[13px] font-semibold uppercase tracking-wide text-[#B7AFD6]">
               Players <span className="text-[#FF5C8A]">*</span>
             </label>
-            <div className="mb-1.5 flex gap-3">
+            <div className="mb-1.5 flex flex-col gap-3 sm:flex-row">
               <div
                 className={`flex flex-1 items-center gap-2.5 rounded-2xl border bg-[#FF5C8A1f] px-3.5 ${
                   attempted && !p1Name.trim() ? "border-red-400" : "border-[#FF5C8A66]"
@@ -144,16 +144,16 @@ export default function DuelSetupPage() {
             <label className="mb-2.5 block text-[13px] font-semibold uppercase tracking-wide text-[#B7AFD6]">
               Card style
             </label>
-            <div className="mb-6 grid grid-cols-5 gap-2.5">
+            <div className="mb-6 grid grid-cols-3 gap-2.5 sm:grid-cols-5">
               {THEMES.map((t) => (
                 <button
                   key={t.key}
                   onClick={() => setTheme(t.key)}
-                  className={`flex flex-col items-center justify-center rounded-2xl border-2 py-3.5 transition-all ${
+                  className={`flex flex-col items-center justify-center rounded-2xl border-2 py-3 transition-all sm:py-3.5 ${
                     theme === t.key ? "border-[#B98CFF] bg-[#7C5CFF40]" : "border-white/10 bg-white/5"
                   }`}
                 >
-                  <span className="text-[26px] leading-none">{t.sample}</span>
+                  <span className="text-2xl leading-none sm:text-[26px]">{t.sample}</span>
                   <span className="mt-1.5 text-xs font-semibold">{t.label}</span>
                 </button>
               ))}
@@ -162,19 +162,19 @@ export default function DuelSetupPage() {
             <label className="mb-2.5 block text-[13px] font-semibold uppercase tracking-wide text-[#B7AFD6]">
               Board size
             </label>
-            <div className="mb-7 grid grid-cols-3 gap-2.5">
+            <div className="mb-7 grid grid-cols-3 gap-2 sm:gap-2.5">
               {(Object.keys(GRIDS) as GridKey[]).map((key) => {
                 const g = GRIDS[key];
                 return (
                   <button
                     key={key}
                     onClick={() => setGridKey(key)}
-                    className={`flex flex-col items-center justify-center rounded-2xl border-2 py-4 transition-all ${
+                    className={`flex flex-col items-center justify-center rounded-2xl border-2 px-1 py-3 transition-all sm:py-4 ${
                       gridKey === key ? "border-[#B98CFF] bg-[#7C5CFF40]" : "border-white/10 bg-white/5"
                     }`}
                   >
-                    <span className="text-[17px] font-bold">{g.label}</span>
-                    <span className="mt-0.5 text-xs font-medium text-[#B7AFD6]">{g.detail}</span>
+                    <span className="text-sm font-bold sm:text-[17px]">{g.label}</span>
+                    <span className="mt-0.5 text-center text-[10px] font-medium text-[#B7AFD6] sm:text-xs">{g.detail}</span>
                   </button>
                 );
               })}
@@ -198,7 +198,7 @@ export default function DuelSetupPage() {
 
         {showSettings && (
           <div className="fixed inset-0 z-[55] flex items-center justify-center bg-[#0c071c]/72 p-6 backdrop-blur-md">
-            <div className="duel-panel w-full max-w-[420px] rounded-[26px] bg-[#1e163afa] p-[30px] shadow-[0_30px_80px_rgba(0,0,0,0.5)]">
+            <div className="duel-panel max-h-[90vh] w-full max-w-[420px] overflow-y-auto rounded-[26px] bg-[#1e163afa] p-6 shadow-[0_30px_80px_rgba(0,0,0,0.5)] sm:p-[30px]">
               <div className="mb-5 flex items-center justify-between">
                 <h2 className="m-0 text-xl font-bold">⚙ Additional settings</h2>
                 <button
