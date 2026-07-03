@@ -2,6 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { api, ApiRequestError, GameStats, LeaderboardEntry } from "@/lib/api";
+import Avatar from "@/components/Avatar";
+
+const MEDALS = ["🥇", "🥈", "🥉"];
 
 export default function LeaderboardPage() {
   const [rows, setRows] = useState<LeaderboardEntry[]>([]);
@@ -19,59 +22,66 @@ export default function LeaderboardPage() {
 
   return (
     <div className="space-y-8">
-      <h1 className="text-xl font-semibold">Leaderboard</h1>
+      <div className="fade-in-up">
+        <p className="text-sm font-medium uppercase tracking-widest text-violet-400">Hall of fame</p>
+        <h1 className="font-display text-4xl font-semibold text-white">Leaderboard</h1>
+      </div>
+
       {error && (
-        <div className="rounded border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>
+        <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">{error}</div>
       )}
 
       {stats && (
-        <div className="grid grid-cols-3 gap-4 text-sm">
-          <StatTile label="Completed games" value={stats.totalCompletedGames} />
-          <StatTile label="Avg. duration" value={`${Math.round(stats.avgDurationMs / 1000)}s`} />
-          <StatTile label="Avg. moves / game" value={stats.avgMovesPerGame} />
+        <div className="grid grid-cols-3 gap-4">
+          <StatTile icon="🏁" label="Completed games" value={stats.totalCompletedGames} />
+          <StatTile icon="⏱️" label="Avg. duration" value={`${Math.round(stats.avgDurationMs / 1000)}s`} />
+          <StatTile icon="🔁" label="Avg. moves / game" value={stats.avgMovesPerGame} />
         </div>
       )}
 
-      <table className="w-full border-collapse overflow-hidden rounded border border-slate-200 bg-white text-sm">
-        <thead className="bg-slate-100 text-left">
-          <tr>
-            <th className="px-3 py-2">Player</th>
-            <th className="px-3 py-2">Games</th>
-            <th className="px-3 py-2">Wins</th>
-            <th className="px-3 py-2">Win rate</th>
-            <th className="px-3 py-2">Total pairs</th>
-            <th className="px-3 py-2">Avg pairs / game</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.playerId} className="border-t border-slate-200">
-              <td className="px-3 py-2 font-medium">{r.name}</td>
-              <td className="px-3 py-2">{r.totalGames}</td>
-              <td className="px-3 py-2">{r.totalWins}</td>
-              <td className="px-3 py-2">{(r.winRate * 100).toFixed(0)}%</td>
-              <td className="px-3 py-2">{r.totalPairsWon}</td>
-              <td className="px-3 py-2">{r.avgPairsPerGame}</td>
-            </tr>
+      {rows.length === 0 ? (
+        <p className="rounded-xl border border-dashed border-white/10 px-4 py-8 text-center text-sm text-slate-500">
+          No completed games yet — finish a match to appear here.
+        </p>
+      ) : (
+        <div className="glass fade-in-up divide-y divide-white/5 overflow-hidden">
+          {rows.map((r, i) => (
+            <div key={r.playerId} className="flex items-center gap-4 px-5 py-4">
+              <div className="w-8 shrink-0 text-center font-display text-lg font-semibold text-slate-400">
+                {MEDALS[i] ?? i + 1}
+              </div>
+              <Avatar id={r.playerId} name={r.name} size={40} />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="truncate font-display font-semibold text-white">{r.name}</span>
+                  <span className="text-xs text-slate-400">
+                    {r.totalWins}/{r.totalGames} wins · {r.totalPairsWon} pairs · {r.avgPairsPerGame} avg
+                  </span>
+                </div>
+                <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-white/5">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-violet-500 to-fuchsia-500 transition-all"
+                    style={{ width: `${Math.round(r.winRate * 100)}%` }}
+                  />
+                </div>
+              </div>
+              <div className="w-14 shrink-0 text-right font-display text-lg font-semibold text-white">
+                {Math.round(r.winRate * 100)}%
+              </div>
+            </div>
           ))}
-          {rows.length === 0 && (
-            <tr>
-              <td colSpan={6} className="px-3 py-4 text-center text-slate-500">
-                No completed games yet.
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
+        </div>
+      )}
     </div>
   );
 }
 
-function StatTile({ label, value }: { label: string; value: string | number }) {
+function StatTile({ icon, label, value }: { icon: string; label: string; value: string | number }) {
   return (
-    <div className="rounded border border-slate-200 bg-white p-4">
-      <div className="text-2xl font-semibold">{value}</div>
-      <div className="text-slate-500">{label}</div>
+    <div className="glass fade-in-up p-4 text-center sm:text-left">
+      <div className="text-2xl">{icon}</div>
+      <div className="font-display mt-1 text-2xl font-semibold text-white">{value}</div>
+      <div className="text-xs text-slate-400">{label}</div>
     </div>
   );
 }

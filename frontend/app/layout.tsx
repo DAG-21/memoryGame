@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import "./globals.css";
+import { display, body } from "./fonts";
+import NavLinks from "@/components/NavLinks";
 
 export const metadata: Metadata = {
-  title: "Memory Game — DBMS Project",
+  title: "Memory Arena — DBMS Project",
   description: "Multiplayer memory/concentration game built to demonstrate DBMS concepts on MongoDB",
 };
 
@@ -13,23 +14,23 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="h-full">
-      <body className="min-h-full flex flex-col bg-slate-50 text-slate-900">
-        <header className="border-b border-slate-200 bg-white">
-          <nav className="mx-auto max-w-4xl flex items-center gap-6 px-4 py-3 text-sm font-medium">
-            <span className="font-semibold text-slate-700">Memory Game — DBMS Project</span>
-            <Link href="/" className="hover:underline">
-              Lobby
-            </Link>
-            <Link href="/players" className="hover:underline">
-              Players
-            </Link>
-            <Link href="/leaderboard" className="hover:underline">
-              Leaderboard
-            </Link>
-          </nav>
+    <html lang="en" className={`h-full ${display.variable} ${body.variable}`}>
+      <body className="min-h-full flex flex-col">
+        <header className="sticky top-0 z-40 border-b border-white/5 bg-[#0b0f1e]/80 backdrop-blur-md">
+          <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-4 px-4 py-3">
+            <div className="flex items-center gap-2">
+              <span className="text-2xl">🃏</span>
+              <span className="font-display text-lg font-semibold tracking-wide text-white">
+                Memory Arena
+              </span>
+            </div>
+            <NavLinks />
+          </div>
         </header>
-        <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-8">{children}</main>
+        <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8">{children}</main>
+        <footer className="px-4 py-6 text-center text-xs text-slate-500">
+          Built on MongoDB Atlas — transactions, indexes &amp; aggregations, wrapped in a game.
+        </footer>
       </body>
     </html>
   );

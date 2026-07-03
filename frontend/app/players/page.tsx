@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { api, ApiRequestError, Player } from "@/lib/api";
+import Avatar from "@/components/Avatar";
 
 export default function PlayersPage() {
   const [players, setPlayers] = useState<Player[]>([]);
@@ -66,99 +67,97 @@ export default function PlayersPage() {
 
   return (
     <div className="space-y-8">
-      <h1 className="text-xl font-semibold">Players</h1>
+      <div className="fade-in-up">
+        <p className="text-sm font-medium uppercase tracking-widest text-violet-400">Roster</p>
+        <h1 className="font-display text-4xl font-semibold text-white">Players</h1>
+      </div>
+
       {error && (
-        <div className="rounded border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>
+        <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">{error}</div>
       )}
 
-      <form onSubmit={handleCreate} className="flex flex-wrap items-end gap-3 rounded border border-slate-200 bg-white p-4">
-        <label className="flex flex-col text-sm">
+      <form onSubmit={handleCreate} className="glass fade-in-up flex flex-wrap items-end gap-4 p-6">
+        <label className="flex flex-col text-sm text-slate-300">
           Name
           <input
             required
-            className="mt-1 rounded border border-slate-300 px-2 py-1"
+            className="input-game mt-1.5"
             value={name}
             onChange={(e) => setName(e.target.value)}
+            placeholder="e.g. Priya"
           />
         </label>
-        <label className="flex flex-col text-sm">
+        <label className="flex flex-col text-sm text-slate-300">
           Email (optional)
           <input
             type="email"
-            className="mt-1 rounded border border-slate-300 px-2 py-1"
+            className="input-game mt-1.5"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
+            placeholder="priya@example.com"
           />
         </label>
-        <button type="submit" className="rounded bg-slate-800 px-4 py-1.5 text-sm font-medium text-white hover:bg-slate-700">
-          Add player
+        <button type="submit" className="btn-primary">
+          + Add player
         </button>
       </form>
 
-      <table className="w-full border-collapse overflow-hidden rounded border border-slate-200 bg-white text-sm">
-        <thead className="bg-slate-100 text-left">
-          <tr>
-            <th className="px-3 py-2">Name</th>
-            <th className="px-3 py-2">Email</th>
-            <th className="px-3 py-2">Joined</th>
-            <th className="px-3 py-2"></th>
-          </tr>
-        </thead>
-        <tbody>
+      {players.length === 0 ? (
+        <p className="rounded-xl border border-dashed border-white/10 px-4 py-8 text-center text-sm text-slate-500">
+          No players yet — add the first one above.
+        </p>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {players.map((p) => (
-            <tr key={p._id} className="border-t border-slate-200">
+            <div key={p._id} className="glass glass-hover fade-in-up p-5">
               {editingId === p._id ? (
-                <>
-                  <td className="px-3 py-2">
-                    <input
-                      className="w-full rounded border border-slate-300 px-2 py-1"
-                      value={editName}
-                      onChange={(e) => setEditName(e.target.value)}
-                    />
-                  </td>
-                  <td className="px-3 py-2">
-                    <input
-                      className="w-full rounded border border-slate-300 px-2 py-1"
-                      value={editEmail}
-                      onChange={(e) => setEditEmail(e.target.value)}
-                    />
-                  </td>
-                  <td className="px-3 py-2 text-slate-500">{new Date(p.createdAt).toLocaleDateString()}</td>
-                  <td className="space-x-2 px-3 py-2">
-                    <button onClick={() => handleUpdate(p._id)} className="text-emerald-700 underline">
+                <div className="space-y-3">
+                  <input
+                    className="input-game w-full"
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                  />
+                  <input
+                    className="input-game w-full"
+                    value={editEmail}
+                    onChange={(e) => setEditEmail(e.target.value)}
+                    placeholder="email (optional)"
+                  />
+                  <div className="flex gap-2 text-sm">
+                    <button onClick={() => handleUpdate(p._id)} className="btn-primary py-1.5 text-sm">
                       Save
                     </button>
-                    <button onClick={() => setEditingId(null)} className="text-slate-500 underline">
+                    <button onClick={() => setEditingId(null)} className="btn-ghost py-1.5 text-sm">
                       Cancel
                     </button>
-                  </td>
-                </>
+                  </div>
+                </div>
               ) : (
                 <>
-                  <td className="px-3 py-2">{p.name}</td>
-                  <td className="px-3 py-2">{p.email || "—"}</td>
-                  <td className="px-3 py-2 text-slate-500">{new Date(p.createdAt).toLocaleDateString()}</td>
-                  <td className="space-x-2 px-3 py-2">
-                    <button onClick={() => startEdit(p)} className="text-blue-600 underline">
-                      Edit
-                    </button>
-                    <button onClick={() => handleDelete(p._id)} className="text-red-600 underline">
-                      Delete
-                    </button>
-                  </td>
+                  <div className="flex items-center gap-3">
+                    <Avatar id={p._id} name={p.name} size={44} />
+                    <div className="min-w-0">
+                      <div className="truncate font-display font-semibold text-white">{p.name}</div>
+                      <div className="truncate text-xs text-slate-400">{p.email || "no email"}</div>
+                    </div>
+                  </div>
+                  <div className="mt-3 flex items-center justify-between text-xs text-slate-500">
+                    <span>Joined {new Date(p.createdAt).toLocaleDateString()}</span>
+                    <div className="flex gap-3">
+                      <button onClick={() => startEdit(p)} className="text-cyan-400 hover:text-cyan-300">
+                        Edit
+                      </button>
+                      <button onClick={() => handleDelete(p._id)} className="text-rose-400 hover:text-rose-300">
+                        Delete
+                      </button>
+                    </div>
+                  </div>
                 </>
               )}
-            </tr>
+            </div>
           ))}
-          {players.length === 0 && (
-            <tr>
-              <td colSpan={4} className="px-3 py-4 text-center text-slate-500">
-                No players yet.
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
+        </div>
+      )}
     </div>
   );
 }

@@ -80,6 +80,17 @@ export type GameStats = {
   avgMovesPerGame: number;
 };
 
+export type FlipResult =
+  | { phase: "first-flip"; card: { _id: string; position: number; value: string } }
+  | {
+      phase: "resolved";
+      wasMatch: boolean;
+      cards: { _id: string; position: number; value: string; isMatched: boolean }[];
+      gameStatus: string;
+      currentTurnPlayerId: string | null;
+      winnerIds: string[];
+    };
+
 export type PlayerStats = {
   playerId: string;
   name: string;
@@ -109,7 +120,7 @@ export const api = {
     request<Game>(`/api/games/${id}`, { method: "PUT", body: JSON.stringify({ status: "cancelled" }) }),
   deleteGame: (id: string) => request<void>(`/api/games/${id}`, { method: "DELETE" }),
   flipCard: (id: string, playerId: string, cardId: string) =>
-    request<{ phase: string; wasMatch?: boolean }>(`/api/games/${id}/flip`, {
+    request<FlipResult>(`/api/games/${id}/flip`, {
       method: "POST",
       body: JSON.stringify({ playerId, cardId }),
     }),
