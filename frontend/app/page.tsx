@@ -34,16 +34,29 @@ export default function DuelSetupPage() {
   const [showWelcome, setShowWelcome] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  const [attempted, setAttempted] = useState(false);
 
   async function handleStart() {
+    setAttempted(true);
+    const n1 = p1Name.trim();
+    const n2 = p2Name.trim();
+    if (!n1 || !n2) {
+      setError("Both player names are required.");
+      return;
+    }
+    if (n1.toLowerCase() === n2.toLowerCase()) {
+      setError("Player names must be different.");
+      return;
+    }
+
     setError(null);
     setStarting(true);
     try {
       const g = GRIDS[gridKey];
       localStorage.setItem("duel:confetti", confetti ? "1" : "0");
       const game = await api.createDuel({
-        p1Name,
-        p2Name,
+        p1Name: n1,
+        p2Name: n2,
         rows: g.rows,
         cols: g.cols,
         theme,
@@ -92,30 +105,41 @@ export default function DuelSetupPage() {
             )}
 
             <label className="mb-2.5 block text-[13px] font-semibold uppercase tracking-wide text-[#B7AFD6]">
-              Players
+              Players <span className="text-[#FF5C8A]">*</span>
             </label>
-            <div className="mb-6 flex gap-3">
-              <div className="flex flex-1 items-center gap-2.5 rounded-2xl border border-[#FF5C8A66] bg-[#FF5C8A1f] px-3.5">
+            <div className="mb-1.5 flex gap-3">
+              <div
+                className={`flex flex-1 items-center gap-2.5 rounded-2xl border bg-[#FF5C8A1f] px-3.5 ${
+                  attempted && !p1Name.trim() ? "border-red-400" : "border-[#FF5C8A66]"
+                }`}
+              >
                 <span className="h-3 w-3 flex-none rounded-full bg-[#FF5C8A] shadow-[0_0_10px_#FF5C8A]" />
                 <input
                   value={p1Name}
                   onChange={(e) => setP1Name(e.target.value)}
-                  placeholder="Player 1"
+                  placeholder="Player 1 name"
                   maxLength={14}
+                  required
                   className="flex-1 bg-transparent py-3.5 text-base font-semibold text-white outline-none placeholder:text-white/40"
                 />
               </div>
-              <div className="flex flex-1 items-center gap-2.5 rounded-2xl border border-[#4DD4FF66] bg-[#4DD4FF1f] px-3.5">
+              <div
+                className={`flex flex-1 items-center gap-2.5 rounded-2xl border bg-[#4DD4FF1f] px-3.5 ${
+                  attempted && !p2Name.trim() ? "border-red-400" : "border-[#4DD4FF66]"
+                }`}
+              >
                 <span className="h-3 w-3 flex-none rounded-full bg-[#4DD4FF] shadow-[0_0_10px_#4DD4FF]" />
                 <input
                   value={p2Name}
                   onChange={(e) => setP2Name(e.target.value)}
-                  placeholder="Player 2"
+                  placeholder="Player 2 name"
                   maxLength={14}
+                  required
                   className="flex-1 bg-transparent py-3.5 text-base font-semibold text-white outline-none placeholder:text-white/40"
                 />
               </div>
             </div>
+            <p className="mb-6 text-xs text-[#8F86B8]">Both names are required to start a duel.</p>
 
             <label className="mb-2.5 block text-[13px] font-semibold uppercase tracking-wide text-[#B7AFD6]">
               Card style

@@ -196,8 +196,9 @@ const createDuel = asyncHandler(async (req, res) => {
     throw new ApiError(400, 'theme must be one of: ' + DUEL_THEMES.join(', '));
   }
 
-  const name1 = (p1Name || '').trim() || 'Player 1';
-  const name2 = (p2Name || '').trim() || 'Player 2';
+  const name1 = (p1Name || '').trim();
+  const name2 = (p2Name || '').trim();
+  if (!name1 || !name2) throw new ApiError(400, 'p1Name and p2Name are required');
   if (name1.toLowerCase() === name2.toLowerCase()) {
     throw new ApiError(400, 'p1Name and p2Name must be different');
   }

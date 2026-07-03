@@ -238,7 +238,14 @@ export default function GameBoardPage({ params }: { params: Promise<{ id: string
 
       <div className="relative z-[2] mx-auto flex w-full min-h-0 max-w-[1240px] flex-1 items-center justify-center gap-4">
         <div className="w-52 flex-none xl:w-60">
-          <PlayerPanel player={p1} color={SLOT_COLOR[0]} align="left" active={game.status === "active" && game.currentTurnPlayerId === p1.playerId} limit={game.penaltyLimit} />
+          <PlayerPanel
+            player={p1}
+            color={SLOT_COLOR[0]}
+            align="left"
+            active={game.status === "active" && game.currentTurnPlayerId === p1.playerId}
+            dimmed={game.status === "active" && game.currentTurnPlayerId !== p1.playerId}
+            limit={game.penaltyLimit}
+          />
         </div>
 
         <div className="flex h-full min-h-0 max-w-[820px] flex-1 flex-col items-center justify-center gap-3">
@@ -272,17 +279,22 @@ export default function GameBoardPage({ params }: { params: Promise<{ id: string
               const face = override?.face ?? card.displayFace;
               const sub = override?.sub ?? card.displaySub;
               const color = override?.color ?? card.displayColor;
-              const disabled = faceUp || game.status !== "active" || flipping;
               const isShaking = shakeIds.includes(card._id);
               const isPopping = poppedIds.includes(card._id);
               const isFloating = floatIds.includes(card._id);
               const selected = faceUp && !card.isMatched;
+              // The lone face-up, unresolved card mid-turn: single-click is
+              // a no-op on it (it's already flipped), but double-clicking it
+              // is a shortcut for "Play it safe" - flip it back with no
+              // penalty instead of risking a second, mismatching flip.
+              const disabled = card.isMatched || game.status !== "active" || flipping;
 
               return (
                 <button
                   key={card._id}
                   disabled={disabled}
-                  onClick={() => handleFlip(card._id)}
+                  onClick={() => { if (!selected) handleFlip(card._id); }}
+                  onDoubleClick={() => { if (selected) handleStop(); }}
                   className="card-scene relative aspect-square disabled:cursor-default"
                 >
                   {isFloating && (
@@ -337,7 +349,14 @@ export default function GameBoardPage({ params }: { params: Promise<{ id: string
         </div>
 
         <div className="w-52 flex-none xl:w-60">
-          <PlayerPanel player={p2} color={SLOT_COLOR[1]} align="right" active={game.status === "active" && game.currentTurnPlayerId === p2.playerId} limit={game.penaltyLimit} />
+          <PlayerPanel
+            player={p2}
+            color={SLOT_COLOR[1]}
+            align="right"
+            active={game.status === "active" && game.currentTurnPlayerId === p2.playerId}
+            dimmed={game.status === "active" && game.currentTurnPlayerId !== p2.playerId}
+            limit={game.penaltyLimit}
+          />
         </div>
       </div>
 
@@ -390,12 +409,14 @@ function PlayerPanel({
   color,
   align,
   active,
+  dimmed,
   limit,
 }: {
   player: { playerId: string; name: string; pairsWon: number; penalties: number };
   color: string;
   align: "left" | "right";
   active: boolean;
+  dimmed: boolean;
   limit: number;
 }) {
   const pips = Array.from({ length: limit }, (_, i) => i < player.penalties);
@@ -403,15 +424,26 @@ function PlayerPanel({
 
   return (
     <div
-      className={`rounded-[18px] border p-4 transition-all ${align === "right" ? "text-right" : "text-left"} ${
-        active ? "duel-pulse-active" : ""
-      }`}
+      className={`rounded-[18px] border p-4 transition-all duration-300 ${align === "right" ? "text-right" : "text-left"} ${
+        active ? "duel-pulse-active scale-105" : ""
+      } ${dimmed ? "scale-95 opacity-50 saturate-50" : ""}`}
       style={{
-        background: active ? (align === "left" ? "rgba(255,92,138,.14)" : "rgba(77,212,255,.14)") : "rgba(255,255,255,.05)",
+        background: active ? (align === "left" ? "rgba(255,92,138,.18)" : "rgba(77,212,255,.18)") : "rgba(255,255,255,.05)",
         borderColor: active ? color : "rgba(255,255,255,.08)",
-        boxShadow: active ? `0 0 26px ${align === "left" ? "rgba(255,92,138,.3)" : "rgba(77,212,255,.3)"}` : "none",
+        borderWidth: active ? 2 : 1,
+        boxShadow: active ? `0 0 40px ${align === "left" ? "rgba(255,92,138,.55)" : "rgba(77,212,255,.55)"}, 0 0 0 1px ${color}` : "none",
       }}
     >
+      {active && (
+        <div
+          className={`mb-2.5 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-white ${justify}`}
+          style={{ background: color }}
+        >
+          <span className="h-1.5 w-1.5 flex-none animate-pulse rounded-full bg-white" />
+          Current turn
+        </div>
+      )}
+
       <div className={`flex min-w-0 items-center gap-2 ${justify}`}>
         {align === "left" && <span className="h-2.5 w-2.5 flex-none rounded-full" style={{ background: color }} />}
         <span className="truncate text-[16px] font-bold">{player.name}</span>
