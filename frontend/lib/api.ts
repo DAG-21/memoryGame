@@ -30,11 +30,15 @@ export type GamePlayerSummary = {
   name: string;
   turnOrder: number;
   pairsWon: number;
+  penalties: number;
 };
+
+export type Theme = "classic" | "emoji" | "symbols" | "numbers" | "shapes" | "cards";
 
 export type Game = {
   _id: string;
   status: "waiting" | "active" | "completed" | "cancelled";
+  mode: "lobby" | "duel";
   boardSize: { rows: number; cols: number };
   currentTurnPlayerId: string | null;
   winnerIds: string[];
@@ -42,6 +46,10 @@ export type Game = {
   createdAt: string;
   startedAt: string | null;
   completedAt: string | null;
+  theme: Theme;
+  penaltyLimit: number;
+  matchGoAgain: boolean;
+  endReason: "complete" | "penalty" | null;
 };
 
 export type CardView = {
@@ -51,6 +59,9 @@ export type CardView = {
   isFlipped: boolean;
   isMatched: boolean;
   matchedBy: string | null;
+  displayFace: string | null;
+  displaySub: string | null;
+  displayColor: string | null;
 };
 
 export type GameDetail = Game & { cards: CardView[] };
@@ -80,13 +91,23 @@ export type GameStats = {
   avgMovesPerGame: number;
 };
 
+type FlipResultCard = {
+  _id: string;
+  position: number;
+  value: string;
+  displayFace: string | null;
+  displaySub: string | null;
+  displayColor: string | null;
+};
+
 export type FlipResult =
-  | { phase: "first-flip"; card: { _id: string; position: number; value: string } }
+  | { phase: "first-flip"; card: FlipResultCard }
   | {
       phase: "resolved";
       wasMatch: boolean;
-      cards: { _id: string; position: number; value: string; isMatched: boolean }[];
+      cards: (FlipResultCard & { isMatched: boolean })[];
       gameStatus: string;
+      endReason: "complete" | "penalty" | null;
       currentTurnPlayerId: string | null;
       winnerIds: string[];
     };
@@ -116,6 +137,15 @@ export const api = {
   joinGame: (id: string, playerId: string) =>
     request<Game>(`/api/games/${id}/join`, { method: "POST", body: JSON.stringify({ playerId }) }),
   startGame: (id: string) => request<Game>(`/api/games/${id}/start`, { method: "POST" }),
+  createDuel: (data: {
+    p1Name: string;
+    p2Name: string;
+    rows: number;
+    cols: number;
+    theme: Theme;
+    penaltyLimit: number;
+    matchGoAgain: boolean;
+  }) => request<Game>("/api/games/duel", { method: "POST", body: JSON.stringify(data) }),
   cancelGame: (id: string) =>
     request<Game>(`/api/games/${id}`, { method: "PUT", body: JSON.stringify({ status: "cancelled" }) }),
   deleteGame: (id: string) => request<void>(`/api/games/${id}`, { method: "DELETE" }),
@@ -123,6 +153,11 @@ export const api = {
     request<FlipResult>(`/api/games/${id}/flip`, {
       method: "POST",
       body: JSON.stringify({ playerId, cardId }),
+    }),
+  stopTurn: (id: string, playerId: string) =>
+    request<{ currentTurnPlayerId: string | null }>(`/api/games/${id}/stop`, {
+      method: "POST",
+      body: JSON.stringify({ playerId }),
     }),
   listMoves: (id: string) => request<Move[]>(`/api/games/${id}/moves`),
 

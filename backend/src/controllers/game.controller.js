@@ -10,6 +10,7 @@ const { asyncHandler } = require('../middleware/asyncHandler');
 
 const MIN_PLAYERS = 2;
 const MAX_PLAYERS = 4;
+const DUEL_THEMES = Game.schema.path('theme').enumValues;
 
 // Attaches the joined players (name + turnOrder + pairsWon) to a plain game
 // object. Kept as an explicit helper (rather than a $lookup on every read)
@@ -27,6 +28,7 @@ async function withParticipants(game) {
       name: p.playerId.name,
       turnOrder: p.turnOrder,
       pairsWon: p.pairsWon,
+      penalties: p.penalties,
     })),
   };
 }
@@ -64,14 +66,20 @@ const getGame = asyncHandler(async (req, res) => {
   // board through devtools. This is an API-level integrity/anti-cheat rule
   // that has no equivalent at the schema-validation level.
   const cards = await Card.find({ gameId: game._id }).sort({ position: 1 });
-  const safeCards = cards.map((c) => ({
-    _id: c._id,
-    position: c.position,
-    isFlipped: c.isFlipped,
-    isMatched: c.isMatched,
-    matchedBy: c.matchedBy,
-    value: c.isFlipped || c.isMatched ? c.value : null,
-  }));
+  const safeCards = cards.map((c) => {
+    const revealed = c.isFlipped || c.isMatched;
+    return {
+      _id: c._id,
+      position: c.position,
+      isFlipped: c.isFlipped,
+      isMatched: c.isMatched,
+      matchedBy: c.matchedBy,
+      value: revealed ? c.value : null,
+      displayFace: revealed ? c.displayFace : null,
+      displaySub: revealed ? c.displaySub : null,
+      displayColor: revealed ? c.displayColor : null,
+    };
+  });
 
   res.json({ ...(await withParticipants(game)), cards: safeCards });
 });
@@ -82,8 +90,8 @@ const updateGame = asyncHandler(async (req, res) => {
   if (!game) throw new ApiError(404, 'Game not found');
 
   if (status === 'cancelled') {
-    if (game.status !== 'waiting') {
-      throw new ApiError(409, 'Only a game that has not started can be cancelled');
+    if (!['waiting', 'active'].includes(game.status)) {
+      throw new ApiError(409, 'Only a waiting or active game can be cancelled');
     }
     game.status = 'cancelled';
     await game.save();
@@ -173,6 +181,86 @@ const startGame = asyncHandler(async (req, res) => {
   res.json(await withParticipants(game));
 });
 
+// Creates a full 2-player "duel" game in one shot: find-or-create both
+// players, create the game already active, deal the deck for the chosen
+// theme/board size - skips the waiting/join flow entirely, since a duel
+// always has exactly 2 known participants upfront. This is the entry point
+// used by the duel setup screen (replacing createGame+joinGame+startGame
+// for that flow); the original multi-player lobby endpoints above are left
+// untouched and still work independently.
+const createDuel = asyncHandler(async (req, res) => {
+  const { p1Name, p2Name, rows, cols, theme, penaltyLimit, matchGoAgain } = req.body;
+
+  if (!rows || !cols) throw new ApiError(400, 'rows and cols are required');
+  if (theme !== undefined && !DUEL_THEMES.includes(theme)) {
+    throw new ApiError(400, 'theme must be one of: ' + DUEL_THEMES.join(', '));
+  }
+
+  const name1 = (p1Name || '').trim() || 'Player 1';
+  const name2 = (p2Name || '').trim() || 'Player 2';
+  if (name1.toLowerCase() === name2.toLowerCase()) {
+    throw new ApiError(400, 'p1Name and p2Name must be different');
+  }
+
+  const session = await mongoose.startSession();
+  let game;
+  try {
+    await session.withTransaction(async () => {
+      const findOrCreatePlayer = async (name) => {
+        const existing = await Player.findOne({ name }).session(session);
+        if (existing) return existing;
+        const [created] = await Player.create([{ name }], { session });
+        return created;
+      };
+
+      const p1 = await findOrCreatePlayer(name1);
+      const p2 = await findOrCreatePlayer(name2);
+
+      const [createdGame] = await Game.create(
+        [
+          {
+            status: 'active',
+            mode: 'duel',
+            boardSize: { rows, cols },
+            startedAt: new Date(),
+            currentTurnPlayerId: p1._id,
+            theme: theme || 'classic',
+            penaltyLimit: penaltyLimit || 5,
+            matchGoAgain: matchGoAgain !== false,
+          },
+        ],
+        { session }
+      );
+      game = createdGame;
+
+      await GamePlayer.create(
+        [
+          { gameId: game._id, playerId: p1._id, turnOrder: 0 },
+          { gameId: game._id, playerId: p2._id, turnOrder: 1 },
+        ],
+        { session, ordered: true }
+      );
+
+      const deck = buildDeck(rows, cols, game.theme);
+      await Card.insertMany(
+        deck.map((c) => ({
+          gameId: game._id,
+          value: c.value,
+          position: c.position,
+          displayFace: c.displayFace,
+          displaySub: c.displaySub,
+          displayColor: c.displayColor,
+        })),
+        { session }
+      );
+    });
+  } finally {
+    session.endSession();
+  }
+
+  res.status(201).json(await withParticipants(game));
+});
+
 module.exports = {
   createGame,
   listGames,
@@ -181,6 +269,7 @@ module.exports = {
   deleteGame,
   joinGame,
   startGame,
+  createDuel,
   MIN_PLAYERS,
   MAX_PLAYERS,
 };

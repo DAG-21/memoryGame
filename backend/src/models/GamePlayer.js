@@ -12,6 +12,9 @@ const gamePlayerSchema = new mongoose.Schema(
     playerId: { type: mongoose.Schema.Types.ObjectId, ref: 'Player', required: true },
     turnOrder: { type: Number, required: true, min: 0 },
     pairsWon: { type: Number, default: 0, min: 0 },
+    // Wrong-second-flip count in duel mode. Reaching the game's
+    // penaltyLimit is an instant loss for this participant.
+    penalties: { type: Number, default: 0, min: 0 },
     joinedAt: { type: Date, default: Date.now },
   },
   { timestamps: true }

@@ -1,6 +1,9 @@
 const mongoose = require('mongoose');
 
 const GAME_STATUSES = ['waiting', 'active', 'completed', 'cancelled'];
+const GAME_THEMES = ['classic', 'emoji', 'symbols', 'numbers', 'shapes', 'cards'];
+const END_REASONS = ['complete', 'penalty'];
+const GAME_MODES = ['lobby', 'duel'];
 
 // A game is the aggregate root of one play session. It does NOT embed its
 // players (that's the `gamePlayers` junction collection - a many-to-many
@@ -43,6 +46,30 @@ const gameSchema = new mongoose.Schema(
     },
     startedAt: { type: Date, default: null },
     completedAt: { type: Date, default: null },
+    // Discriminates the original N-player lobby flow (join/start, no
+    // penalties) from the 2-player duel flow (penalties, instant loss on
+    // penaltyLimit, matchGoAgain). flipCard branches on this so the penalty
+    // rules never apply to - and can never regress - existing lobby games.
+    mode: {
+      type: String,
+      enum: { values: GAME_MODES, message: 'mode must be one of: ' + GAME_MODES.join(', ') },
+      default: 'lobby',
+    },
+    // Duel-mode config, set once at creation. 'classic' (the original
+    // letter/digit pool) is the default so the untouched N-player lobby
+    // flow and existing seed data keep working without a migration.
+    theme: {
+      type: String,
+      enum: { values: GAME_THEMES, message: 'theme must be one of: ' + GAME_THEMES.join(', ') },
+      default: 'classic',
+    },
+    penaltyLimit: { type: Number, default: 5, min: 1, max: 10 },
+    matchGoAgain: { type: Boolean, default: true },
+    endReason: {
+      type: String,
+      enum: { values: END_REASONS, message: 'endReason must be one of: ' + END_REASONS.join(', ') },
+      default: null,
+    },
   },
   { timestamps: true }
 );

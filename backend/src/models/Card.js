@@ -6,11 +6,19 @@ const mongoose = require('mongoose');
 const cardSchema = new mongoose.Schema(
   {
     gameId: { type: mongoose.Schema.Types.ObjectId, ref: 'Game', required: true },
+    // Opaque match key - NOT necessarily what's rendered on the card face.
+    // Some themes (e.g. shapes) have two cards that render an identical
+    // glyph but belong to different pairs (distinguished only by color),
+    // so `value` must stay a unique-per-pair key while displayFace/Sub/
+    // Color (below) carry the actual rendered content.
     value: { type: String, required: true },
     position: { type: Number, required: true, min: 0 },
     isFlipped: { type: Boolean, default: false },
     isMatched: { type: Boolean, default: false },
     matchedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Player', default: null },
+    displayFace: { type: String, default: null },
+    displaySub: { type: String, default: null },
+    displayColor: { type: String, default: null },
   },
   { timestamps: true }
 );

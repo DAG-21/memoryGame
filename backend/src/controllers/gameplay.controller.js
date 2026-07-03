@@ -6,6 +6,15 @@ const Move = require('../models/Move');
 const { ApiError } = require('../middleware/ApiError');
 const { asyncHandler } = require('../middleware/asyncHandler');
 
+// Shared by the mismatch branch of flipCard and by stopTurn: rotates
+// currentTurnPlayerId to the next participant by turnOrder (circular).
+async function nextTurnPlayerId(gameId, currentPlayerId, session) {
+  const participants = await GamePlayer.find({ gameId }).sort({ turnOrder: 1 }).session(session);
+  const currentIndex = participants.findIndex((p) => String(p.playerId) === String(currentPlayerId));
+  const nextIndex = (currentIndex + 1) % participants.length;
+  return participants[nextIndex].playerId;
+}
+
 // The core gameplay transaction. A turn is two calls to this endpoint (one
 // per card). The first call is a single-document update; the second call
 // resolves the pair and, in ONE atomic transaction, touches four
@@ -46,7 +55,17 @@ const flipCard = asyncHandler(async (req, res) => {
 
       if (game.currentFlips.length < 2) {
         await game.save({ session });
-        response = { phase: 'first-flip', card: { _id: card._id, position: card.position, value: card.value } };
+        response = {
+          phase: 'first-flip',
+          card: {
+            _id: card._id,
+            position: card.position,
+            value: card.value,
+            displayFace: card.displayFace,
+            displaySub: card.displaySub,
+            displayColor: card.displayColor,
+          },
+        };
         return;
       }
 
@@ -76,13 +95,18 @@ const flipCard = asyncHandler(async (req, res) => {
         if (remaining === 0) {
           game.status = 'completed';
           game.completedAt = new Date();
+          game.endReason = 'complete';
           const participants = await GamePlayer.find({ gameId }).session(session);
           const maxPairs = Math.max(...participants.map((p) => p.pairsWon));
           game.winnerIds = participants
             .filter((p) => p.pairsWon === maxPairs)
             .map((p) => p.playerId);
+        } else if (game.mode === 'duel' && game.matchGoAgain === false) {
+          // Duel setting: even a successful match passes the turn.
+          game.currentTurnPlayerId = await nextTurnPlayerId(gameId, playerId, session);
         }
-        // Matched pair: same player goes again, so currentTurnPlayerId is left unchanged.
+        // Otherwise (matchGoAgain true, the default): same player goes
+        // again, currentTurnPlayerId is left unchanged.
       } else {
         card1.isFlipped = false;
         card2.isFlipped = false;
@@ -90,10 +114,33 @@ const flipCard = asyncHandler(async (req, res) => {
         await card2.save({ session });
         game.currentFlips = [];
 
-        const participants = await GamePlayer.find({ gameId }).sort({ turnOrder: 1 }).session(session);
-        const currentIndex = participants.findIndex((p) => String(p.playerId) === String(playerId));
-        const nextIndex = (currentIndex + 1) % participants.length;
-        game.currentTurnPlayerId = participants[nextIndex].playerId;
+        // Penalty tracking/instant-loss is a duel-mode-only rule - the
+        // original N-player lobby flow has no penalty concept and must
+        // keep behaving exactly as before (mismatch just passes the turn).
+        let penaltyEndedGame = false;
+        if (game.mode === 'duel') {
+          const updatedPlayer = await GamePlayer.findOneAndUpdate(
+            { gameId, playerId },
+            { $inc: { penalties: 1 } },
+            { session, new: true }
+          );
+
+          if (updatedPlayer.penalties >= game.penaltyLimit) {
+            // Hitting the penalty limit is an instant loss - the opponent
+            // wins regardless of current score, and the turn does not
+            // advance since the game is already over.
+            game.status = 'completed';
+            game.completedAt = new Date();
+            game.endReason = 'penalty';
+            const opponent = await GamePlayer.findOne({ gameId, playerId: { $ne: playerId } }).session(session);
+            game.winnerIds = [opponent.playerId];
+            penaltyEndedGame = true;
+          }
+        }
+
+        if (!penaltyEndedGame) {
+          game.currentTurnPlayerId = await nextTurnPlayerId(gameId, playerId, session);
+        }
       }
 
       await game.save({ session });
@@ -106,13 +153,73 @@ const flipCard = asyncHandler(async (req, res) => {
         phase: 'resolved',
         wasMatch,
         cards: [
-          { _id: card1._id, position: card1.position, value: card1.value, isMatched: card1.isMatched },
-          { _id: card2._id, position: card2.position, value: card2.value, isMatched: card2.isMatched },
+          {
+            _id: card1._id,
+            position: card1.position,
+            value: card1.value,
+            isMatched: card1.isMatched,
+            displayFace: card1.displayFace,
+            displaySub: card1.displaySub,
+            displayColor: card1.displayColor,
+          },
+          {
+            _id: card2._id,
+            position: card2.position,
+            value: card2.value,
+            isMatched: card2.isMatched,
+            displayFace: card2.displayFace,
+            displaySub: card2.displaySub,
+            displayColor: card2.displayColor,
+          },
         ],
         gameStatus: game.status,
+        endReason: game.endReason,
         currentTurnPlayerId: game.currentTurnPlayerId,
         winnerIds: game.winnerIds,
       };
+    });
+  } finally {
+    session.endSession();
+  }
+
+  res.json(response);
+});
+
+// Voluntary end-of-turn after exactly one flip: the acting player declines
+// to risk a second flip (and a possible penalty), so the one face-up card
+// is flipped back with no penalty and the turn simply passes. No Move
+// record is created - a stop is a non-attempt, and Move.cardIds requires
+// exactly 2 entries, so a 1-card record would violate that invariant.
+const stopTurn = asyncHandler(async (req, res) => {
+  const { id: gameId } = req.params;
+  const { playerId } = req.body;
+
+  if (!playerId) throw new ApiError(400, 'playerId is required');
+
+  const session = await mongoose.startSession();
+  let response;
+
+  try {
+    await session.withTransaction(async () => {
+      const game = await Game.findById(gameId).session(session);
+      if (!game) throw new ApiError(404, 'Game not found');
+      if (game.status !== 'active') throw new ApiError(409, 'Game is not active');
+      if (String(game.currentTurnPlayerId) !== String(playerId)) {
+        throw new ApiError(403, "It is not this player's turn");
+      }
+      if (game.currentFlips.length !== 1) {
+        throw new ApiError(409, 'Can only stop after exactly one card is face-up');
+      }
+
+      const card = await Card.findById(game.currentFlips[0]).session(session);
+      card.isFlipped = false;
+      await card.save({ session });
+
+      game.currentFlips = [];
+      game.currentTurnPlayerId = await nextTurnPlayerId(gameId, playerId, session);
+      await game.save({ session });
+
+      response = { currentTurnPlayerId: game.currentTurnPlayerId };
     });
   } finally {
     session.endSession();
@@ -128,4 +235,4 @@ const listMoves = asyncHandler(async (req, res) => {
   res.json(moves);
 });
 
-module.exports = { flipCard, listMoves };
+module.exports = { flipCard, stopTurn, listMoves };

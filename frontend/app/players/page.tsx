@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { api, ApiRequestError, Player } from "@/lib/api";
 import Avatar from "@/components/Avatar";
 
@@ -66,7 +67,10 @@ export default function PlayersPage() {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="mx-auto w-full max-w-5xl space-y-8 px-4 py-8">
+      <Link href="/" className="inline-flex items-center gap-1.5 text-sm text-slate-400 hover:text-white">
+        <span>🃏</span> Memory Duel
+      </Link>
       <div className="fade-in-up">
         <p className="text-sm font-medium uppercase tracking-widest text-violet-400">Roster</p>
         <h1 className="font-display text-4xl font-semibold text-white">Players</h1>

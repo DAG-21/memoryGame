@@ -1,41 +1,49 @@
 "use client";
 
 import { use, useEffect, useState, useCallback, useRef } from "react";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { api, ApiRequestError, GameDetail } from "@/lib/api";
-import Avatar from "@/components/Avatar";
-import StatusBadge from "@/components/StatusBadge";
-import Confetti from "@/components/Confetti";
-import { cardColor, playerColor } from "@/lib/theme";
 import { sound } from "@/lib/sound";
+import { duel } from "@/app/fonts";
+import DuelConfetti, { DuelConfettiHandle } from "@/components/DuelConfetti";
+import RulesModal from "@/components/RulesModal";
 
 const POLL_MS = 1500;
 const MISMATCH_REVEAL_MS = 850;
 
+const SLOT_COLOR = ["#FF5C8A", "#4DD4FF"] as const;
+
 export default function GameBoardPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
+  const router = useRouter();
 
   const [game, setGame] = useState<GameDetail | null>(null);
-  const [activePlayerId, setActivePlayerId] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
   const [flipping, setFlipping] = useState(false);
+  const [message, setMessage] = useState("");
+  const [showWelcome, setShowWelcome] = useState(true);
 
-  const [revealOverride, setRevealOverride] = useState<Record<string, string>>({});
+  const [revealOverride, setRevealOverride] = useState<Record<string, { face: string | null; sub: string | null; color: string | null }>>({});
   const [shakeIds, setShakeIds] = useState<string[]>([]);
   const [poppedIds, setPoppedIds] = useState<string[]>([]);
   const [floatIds, setFloatIds] = useState<string[]>([]);
-  const [celebrate, setCelebrate] = useState(false);
   const prevStatus = useRef<string | null>(null);
+  const confettiRef = useRef<DuelConfettiHandle | null>(null);
+  const confettiEnabled = useRef(true);
+
+  useEffect(() => {
+    confettiEnabled.current = typeof window !== "undefined" && localStorage.getItem("duel:confetti") !== "0";
+  }, []);
 
   const refresh = useCallback(async () => {
     try {
       const g = await api.getGame(id);
       setGame(g);
+      return g;
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : "Failed to load game");
+      return null;
     }
-    // Data-fetching effect: this polls the REST backend, an external system,
-    // which is a valid useEffect use case even though it sets state.
   }, [id]);
 
   useEffect(() => {
@@ -45,51 +53,69 @@ export default function GameBoardPage({ params }: { params: Promise<{ id: string
   }, [refresh]);
 
   useEffect(() => {
-    if (game && !activePlayerId && game.currentTurnPlayerId) {
-      setActivePlayerId(game.currentTurnPlayerId);
-    }
-  }, [game, activePlayerId]);
-
-  useEffect(() => {
     if (game && game.status === "completed" && prevStatus.current !== "completed") {
-      setCelebrate(true);
       sound.win();
+      if (confettiEnabled.current) confettiRef.current?.fire("win");
     }
     if (game) prevStatus.current = game.status;
   }, [game]);
 
+  useEffect(() => {
+    if (game && game.status === "active" && !message) {
+      const current = game.players.find((p) => p.playerId === game.currentTurnPlayerId);
+      setMessage(`${current?.name ?? "Player"}, you're up — flip a card.`);
+    }
+    // Only seed the initial banner text once per game load; every later
+    // update to `message` comes from an explicit action in handleFlip/handleStop.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [game?._id]);
+
   async function handleFlip(cardId: string) {
-    if (!game || !activePlayerId || flipping) return;
+    if (!game || game.status !== "active" || flipping) return;
+    const playerId = game.currentTurnPlayerId;
+    if (!playerId) return;
+    const actingName = game.players.find((p) => p.playerId === playerId)?.name ?? "Player";
+    const otherName = game.players.find((p) => p.playerId !== playerId)?.name ?? "Opponent";
+
     setError(null);
     setFlipping(true);
     try {
-      const res = await api.flipCard(id, activePlayerId, cardId);
+      const res = await api.flipCard(id, playerId, cardId);
       sound.flip();
 
-      if (res.phase === "resolved") {
-        if (res.wasMatch) {
-          sound.match();
-          const ids = res.cards.map((c) => c._id);
-          setPoppedIds(ids);
-          setFloatIds(ids);
-          await refresh();
-          setTimeout(() => setPoppedIds([]), 650);
-          setTimeout(() => setFloatIds([]), 1000);
-        } else {
-          sound.mismatch();
-          const overrides: Record<string, string> = {};
-          res.cards.forEach((c) => {
-            overrides[c._id] = c.value;
-          });
-          setRevealOverride(overrides);
-          setShakeIds(res.cards.map((c) => c._id));
-          await new Promise((r) => setTimeout(r, MISMATCH_REVEAL_MS));
-          setRevealOverride({});
-          setShakeIds([]);
-          await refresh();
+      if (res.phase === "first-flip") {
+        setMessage(`${actingName}: flip a second card to match, or play safe.`);
+        await refresh();
+      } else if (res.wasMatch) {
+        sound.match();
+        const ids = res.cards.map((c) => c._id);
+        setPoppedIds(ids);
+        setFloatIds(ids);
+        if (confettiEnabled.current) confettiRef.current?.fire("match");
+        const fresh = await refresh();
+        setTimeout(() => setPoppedIds([]), 650);
+        setTimeout(() => setFloatIds([]), 1000);
+        if (res.gameStatus !== "completed") {
+          const goAgain = fresh?.matchGoAgain ?? true;
+          setMessage(`${actingName} found a pair! ${goAgain ? "Go again 🎉" : otherName + "'s turn."}`);
         }
       } else {
-        await refresh();
+        sound.mismatch();
+        const overrides: Record<string, { face: string | null; sub: string | null; color: string | null }> = {};
+        res.cards.forEach((c) => {
+          overrides[c._id] = { face: c.displayFace, sub: c.displaySub, color: c.displayColor };
+        });
+        setRevealOverride(overrides);
+        setShakeIds(res.cards.map((c) => c._id));
+        await new Promise((r) => setTimeout(r, MISMATCH_REVEAL_MS));
+        setRevealOverride({});
+        setShakeIds([]);
+        const fresh = await refresh();
+        if (res.gameStatus !== "completed") {
+          const penalties = fresh?.players.find((p) => p.playerId === playerId)?.penalties ?? "?";
+          const limit = fresh?.penaltyLimit ?? "?";
+          setMessage(`No match — ${actingName} takes a penalty (${penalties}/${limit}). ${otherName}'s turn.`);
+        }
       }
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : "Failed to flip card");
@@ -98,232 +124,317 @@ export default function GameBoardPage({ params }: { params: Promise<{ id: string
     }
   }
 
-  if (!game) {
-    return <p className="text-sm text-slate-500">{error || "Loading…"}</p>;
+  async function handleStop() {
+    if (!game || game.status !== "active" || flipping) return;
+    const playerId = game.currentTurnPlayerId;
+    if (!playerId) return;
+    const actingName = game.players.find((p) => p.playerId === playerId)?.name ?? "Player";
+    const otherName = game.players.find((p) => p.playerId !== playerId)?.name ?? "Opponent";
+
+    setError(null);
+    setFlipping(true);
+    try {
+      await api.stopTurn(id, playerId);
+      setMessage(`${actingName} played it safe. ${otherName}'s turn.`);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : "Failed to pass the turn");
+    } finally {
+      setFlipping(false);
+    }
   }
 
-  const currentTurnPlayer = game.players.find((p) => p.playerId === game.currentTurnPlayerId);
-  const winners = game.players.filter((p) => game.winnerIds.includes(p.playerId));
+  async function handleNewGame() {
+    try {
+      await api.cancelGame(id);
+    } catch {
+      // best-effort - the game may already be completed/gone; still navigate away
+    }
+    router.push("/");
+  }
+
+  async function handleRematch() {
+    if (!game) return;
+    setError(null);
+    try {
+      const [p1, p2] = [...game.players].sort((a, b) => a.turnOrder - b.turnOrder);
+      const next = await api.createDuel({
+        p1Name: p1.name,
+        p2Name: p2.name,
+        rows: game.boardSize.rows,
+        cols: game.boardSize.cols,
+        theme: game.theme,
+        penaltyLimit: game.penaltyLimit,
+        matchGoAgain: game.matchGoAgain,
+      });
+      router.push(`/games/${next._id}`);
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : "Failed to start a rematch");
+    }
+  }
+
+  if (!game) {
+    return (
+      <div className={`duel-scope flex min-h-screen items-center justify-center px-5 ${duel.variable}`}>
+        <p className="text-[#B7AFD6]">{error || "Loading…"}</p>
+      </div>
+    );
+  }
+
+  const [p1, p2] = [...game.players].sort((a, b) => a.turnOrder - b.turnOrder);
+  const cols = game.boardSize.cols;
   const totalPairs = (game.boardSize.rows * game.boardSize.cols) / 2;
+  const oneFlipped = game.cards.filter((c) => c.isFlipped && !c.isMatched).length === 1;
+  const activeColor = game.currentTurnPlayerId === p1.playerId ? SLOT_COLOR[0] : SLOT_COLOR[1];
+
+  const fMain = cols >= 10 ? "clamp(11px,2.4vw,20px)" : cols >= 8 ? "clamp(15px,3.2vw,26px)" : "clamp(20px,4.4vw,34px)";
+  const fSub = cols >= 10 ? "clamp(10px,2.1vw,17px)" : cols >= 8 ? "clamp(13px,2.8vw,22px)" : "clamp(17px,3.6vw,28px)";
+  const bGap = cols >= 10 ? "6px" : cols >= 8 ? "8px" : "12px";
+  const bMax = cols >= 10 ? "780px" : cols >= 8 ? "720px" : "640px";
+
+  const winners = game.players.filter((p) => game.winnerIds.includes(p.playerId));
+  const isTie = game.status === "completed" && winners.length !== 1;
+  const winner = winners.length === 1 ? winners[0] : null;
+  const loser = winner ? game.players.find((p) => p.playerId !== winner.playerId) : null;
+
+  const gridMax = `min(${bMax}, calc(100vh - 260px))`;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-2 fade-in-up">
-        <h1 className="font-display text-2xl font-semibold text-white">
-          {game.boardSize.rows}×{game.boardSize.cols} game
-        </h1>
-        <StatusBadge status={game.status} />
+    <div className={`duel-scope fixed inset-0 flex flex-col overflow-hidden px-5 py-4 ${duel.variable}`}>
+      <div
+        className="duel-blob"
+        style={{ top: -120, left: -100, width: 420, height: 420, background: "radial-gradient(circle at 30% 30%, #7C5CFF, transparent 70%)", opacity: 0.5 }}
+      />
+      <div
+        className="duel-blob"
+        style={{ bottom: -160, right: -120, width: 480, height: 480, background: "radial-gradient(circle at 60% 40%, #FF5C8A, transparent 70%)", opacity: 0.45, animationDuration: "18s", animationDirection: "reverse" }}
+      />
+      <div
+        className="duel-blob"
+        style={{ top: "40%", right: "12%", width: 280, height: 280, background: "radial-gradient(circle at 50% 50%, #4DD4FF, transparent 70%)", opacity: 0.28, animationDuration: "22s" }}
+      />
+
+      <DuelConfetti ref={confettiRef} />
+
+      <div className="relative z-[2] mx-auto w-full max-w-[1000px] flex-none text-center">
+        <div className="flex items-center justify-center gap-2.5">
+          <span className="text-2xl">🃏</span>
+          <h1 className="m-0 text-2xl font-bold leading-none tracking-tight">Memory Duel</h1>
+        </div>
+        <p className="mt-1 text-xs font-normal text-[#B7AFD6]">Two players. Flip smart — or take the penalty.</p>
+        <button
+          onClick={handleNewGame}
+          className="duel-btn-ghost absolute right-0 top-0 rounded-xl px-3.5 py-2 text-xs font-semibold"
+        >
+          New game
+        </button>
       </div>
 
       {error && (
-        <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">{error}</div>
-      )}
-
-      {game.status === "completed" ? (
-        <div className="glass fade-in-up flex items-center gap-3 border-violet-400/30 px-5 py-4">
-          <span className="text-2xl">🏆</span>
-          <span className="text-white">
-            {winners.length > 1 ? "It's a tie between " : "Winner: "}
-            <span className="font-display font-semibold">{winners.map((w) => w.name).join(", ")}</span>
-          </span>
-        </div>
-      ) : (
-        <div
-          className="glass fade-in-up flex items-center gap-3 px-5 py-4"
-          style={currentTurnPlayer ? { borderColor: `${playerColor(currentTurnPlayer.playerId).ring}55` } : undefined}
-        >
-          {currentTurnPlayer && <Avatar id={currentTurnPlayer.playerId} name={currentTurnPlayer.name} size={36} />}
-          <span className="text-slate-200">
-            {game.status === "active" ? "Turn:" : "Host:"}{" "}
-            <span className="font-display font-semibold text-white">{currentTurnPlayer?.name ?? "—"}</span>
-          </span>
+        <div className="relative z-[2] mx-auto mt-3 w-full max-w-[1000px] flex-none rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+          {error}
         </div>
       )}
 
-      {game.status === "active" && (
-        <div className="fade-in-up flex flex-wrap items-center gap-2">
-          <span className="text-sm text-slate-400">Acting as:</span>
-          <div className="flex gap-1.5">
-            {game.players.map((p) => {
-              const isSelected = activePlayerId === p.playerId;
-              const isTurn = game.currentTurnPlayerId === p.playerId;
+      <div className="relative z-[2] mx-auto flex w-full min-h-0 max-w-[1240px] flex-1 items-center justify-center gap-4">
+        <div className="w-52 flex-none xl:w-60">
+          <PlayerPanel player={p1} color={SLOT_COLOR[0]} align="left" active={game.status === "active" && game.currentTurnPlayerId === p1.playerId} limit={game.penaltyLimit} />
+        </div>
+
+        <div className="flex h-full min-h-0 max-w-[820px] flex-1 flex-col items-center justify-center gap-3">
+          {game.status === "active" && (
+            <div
+              className="mx-auto flex w-full max-w-[640px] flex-none flex-col items-center justify-center gap-2 rounded-2xl border px-4.5 py-3 transition-all"
+              style={{
+                background: game.currentTurnPlayerId === p1.playerId ? "rgba(255,92,138,.1)" : "rgba(77,212,255,.1)",
+                borderColor: game.currentTurnPlayerId === p1.playerId ? "rgba(255,92,138,.3)" : "rgba(77,212,255,.3)",
+              }}
+            >
+              <span className="text-center text-[15px] font-semibold">{message}</span>
+              {oneFlipped && (
+                <div className="mt-0.5 flex items-center gap-2.5">
+                  <span className="text-xs font-semibold text-[#FFC94D]">⚠ A wrong 2nd flip = penalty</span>
+                  <button onClick={handleStop} disabled={flipping} className="duel-btn-ghost rounded-[10px] px-4 py-2 text-[13px] font-bold">
+                    Play it safe → pass turn
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div
+            className="mx-auto grid w-full min-h-0 flex-none"
+            style={{ gridTemplateColumns: `repeat(${cols}, minmax(0,1fr))`, gap: bGap, maxWidth: gridMax, maxHeight: gridMax }}
+          >
+            {game.cards.map((card) => {
+              const override = revealOverride[card._id];
+              const faceUp = override !== undefined || card.isFlipped || card.isMatched;
+              const face = override?.face ?? card.displayFace;
+              const sub = override?.sub ?? card.displaySub;
+              const color = override?.color ?? card.displayColor;
+              const disabled = faceUp || game.status !== "active" || flipping;
+              const isShaking = shakeIds.includes(card._id);
+              const isPopping = poppedIds.includes(card._id);
+              const isFloating = floatIds.includes(card._id);
+              const selected = faceUp && !card.isMatched;
+
               return (
                 <button
-                  key={p.playerId}
-                  onClick={() => setActivePlayerId(p.playerId)}
-                  className={`relative flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium transition ${
-                    isSelected ? "text-white shadow-lg" : "bg-white/5 text-slate-400 hover:bg-white/10"
-                  }`}
-                  style={isSelected ? { background: `linear-gradient(135deg, ${playerColor(p.playerId).from}, ${playerColor(p.playerId).to})` } : undefined}
+                  key={card._id}
+                  disabled={disabled}
+                  onClick={() => handleFlip(card._id)}
+                  className="card-scene relative aspect-square disabled:cursor-default"
                 >
-                  {isTurn && <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-emerald-400 pulse-ring" />}
-                  {p.name}
+                  {isFloating && (
+                    <span className="float-up pointer-events-none absolute left-1/2 top-0 z-10 text-sm font-bold text-emerald-400">
+                      +1
+                    </span>
+                  )}
+                  <div
+                    className={`card-inner ${faceUp ? "is-flipped" : ""} ${isShaking ? "card-shake" : ""} ${
+                      isPopping ? "duel-card-pop" : ""
+                    }`}
+                  >
+                    <div
+                      className="card-face flex items-center justify-center rounded-2xl"
+                      style={{
+                        background: "linear-gradient(135deg,#7C5CFF,#FF5C8A)",
+                        boxShadow: "0 6px 18px rgba(15,8,40,.4), inset 0 0 0 2px rgba(255,255,255,.16)",
+                        opacity: card.isMatched ? 0.3 : 1,
+                        transform: card.isMatched ? "scale(0.9)" : "scale(1)",
+                        transition: "opacity .45s, transform .45s",
+                      }}
+                    >
+                      <span style={{ fontSize: "clamp(16px,3.6vw,32px)", color: "rgba(255,255,255,.9)", textShadow: "0 2px 6px rgba(0,0,0,.2)" }}>✦</span>
+                    </div>
+                    <div
+                      className="card-face card-face-back flex flex-col items-center justify-center rounded-2xl bg-white leading-none"
+                      style={{
+                        boxShadow: selected ? `0 0 0 4px ${activeColor}, 0 10px 24px rgba(15,8,40,.35)` : "0 6px 16px rgba(15,8,40,.3)",
+                        opacity: card.isMatched ? 0.3 : 1,
+                        // card-face-back's class rule supplies the base
+                        // rotateY(180deg) - it must stay in this inline
+                        // transform too, since inline style replaces (not
+                        // merges with) the class's transform property.
+                        transform: card.isMatched ? "rotateY(180deg) scale(0.9)" : "rotateY(180deg) scale(1)",
+                        transition: "opacity .45s, transform .45s",
+                      }}
+                    >
+                      <span style={{ fontSize: fMain, fontWeight: 700, color: color ?? "#1B1730" }}>{face}</span>
+                      {sub && (
+                        <span style={{ fontSize: fSub, fontWeight: 700, color: color ?? "#1B1730", marginTop: -2 }}>{sub}</span>
+                      )}
+                    </div>
+                  </div>
                 </button>
               );
             })}
           </div>
-          <span className="text-xs text-slate-500">(single-machine demo — pass the device and switch who&apos;s acting)</span>
+
+          <p className="flex-none text-center text-xs text-[#8F86B8]">
+            {totalPairs} pairs · {game.theme} theme
+          </p>
         </div>
-      )}
 
-      <div
-        className="grid gap-2.5 sm:gap-3 fade-in-up"
-        style={{ gridTemplateColumns: `repeat(${game.boardSize.cols}, minmax(0, 1fr))` }}
-      >
-        {game.cards.map((card) => {
-          const overrideValue = revealOverride[card._id];
-          const faceUp = overrideValue !== undefined || card.isFlipped || card.isMatched;
-          const value = overrideValue ?? card.value;
-          const disabled = faceUp || game.status !== "active" || flipping;
-          const isShaking = shakeIds.includes(card._id);
-          const isPopping = poppedIds.includes(card._id);
-          const isFloating = floatIds.includes(card._id);
-
-          return (
-            <button
-              key={card._id}
-              disabled={disabled}
-              onClick={() => handleFlip(card._id)}
-              className="card-scene relative aspect-square disabled:cursor-default"
-            >
-              {isFloating && (
-                <span className="float-up pointer-events-none absolute left-1/2 top-0 z-10 text-sm font-bold text-emerald-400">
-                  +1
-                </span>
-              )}
-              <div
-                className={`card-inner ${faceUp ? "is-flipped" : ""} ${isShaking ? "card-shake" : ""} ${isPopping ? "card-pop" : ""}`}
-              >
-                <div
-                  className={`card-face border ${
-                    card.isMatched
-                      ? "border-emerald-400/40 bg-emerald-400/10"
-                      : "border-white/10 bg-gradient-to-br from-slate-800 to-slate-900 hover:from-slate-700 hover:to-slate-800"
-                  }`}
-                >
-                  {!card.isMatched && <span className="font-display text-2xl text-violet-400/70">?</span>}
-                  {card.isMatched && <span className="text-xl">✓</span>}
-                </div>
-                <div
-                  className="card-face card-face-back border border-white/10"
-                  style={{ background: value ? `${cardColor(value)}26` : undefined }}
-                >
-                  <span className="font-display text-2xl font-bold" style={{ color: value ? cardColor(value) : "#e2e8f0" }}>
-                    {value}
-                  </span>
-                </div>
-              </div>
-            </button>
-          );
-        })}
+        <div className="w-52 flex-none xl:w-60">
+          <PlayerPanel player={p2} color={SLOT_COLOR[1]} align="right" active={game.status === "active" && game.currentTurnPlayerId === p2.playerId} limit={game.penaltyLimit} />
+        </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {game.players.map((p) => {
-          const isTurn = game.status === "active" && game.currentTurnPlayerId === p.playerId;
-          return (
-            <div
-              key={p.playerId}
-              className={`glass flex items-center gap-3 p-3 transition ${isTurn ? "border-white/30" : ""}`}
-              style={isTurn ? { boxShadow: `0 0 0 2px ${playerColor(p.playerId).ring}55` } : undefined}
-            >
-              <Avatar id={p.playerId} name={p.name} size={36} />
-              <div className="min-w-0">
-                <div className="truncate text-sm font-medium text-white">{p.name}</div>
-                <div className="mt-1 flex gap-0.5">
-                  {Array.from({ length: totalPairs }, (_, i) => (
-                    <span
-                      key={i}
-                      className="h-1.5 w-1.5 rounded-full"
-                      style={{ background: i < p.pairsWon ? playerColor(p.playerId).ring : "rgba(148,163,184,0.2)" }}
-                    />
-                  ))}
+      {game.status === "completed" && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0c071c]/72 p-6 backdrop-blur-md">
+            <div className="duel-panel w-full max-w-[440px] bg-[#1e163af5] p-[34px] text-center shadow-[0_30px_80px_rgba(0,0,0,0.5)]">
+              <div className="text-[52px] leading-none">{isTie ? "🤝" : "🏆"}</div>
+              <h2
+                className="mb-1 mt-3.5 text-2xl font-bold"
+                style={{ color: isTie ? "#FFC94D" : winner?.playerId === p1.playerId ? SLOT_COLOR[0] : SLOT_COLOR[1] }}
+              >
+                {isTie ? "It's a tie!" : `${winner?.name} wins!`}
+              </h2>
+              <p className="mb-5 text-[15px] text-[#B7AFD6]">
+                {isTie
+                  ? `Both players finished with ${p1.pairsWon} pairs.`
+                  : game.endReason === "penalty"
+                    ? `${loser?.name} hit ${game.penaltyLimit} penalties.`
+                    : "Most pairs on the board."}
+              </p>
+              <div className="mb-6.5 flex gap-3">
+                <div className="flex-1 rounded-2xl border border-[#FF5C8A59] bg-[#FF5C8A1f] p-3.5">
+                  <div className="truncate text-[13px] font-semibold text-[#B7AFD6]">{p1.name}</div>
+                  <div className="text-[30px] font-bold text-[#FF5C8A]">{p1.pairsWon}</div>
                 </div>
+                <div className="flex-1 rounded-2xl border border-[#4DD4FF59] bg-[#4DD4FF1f] p-3.5">
+                  <div className="truncate text-[13px] font-semibold text-[#B7AFD6]">{p2.name}</div>
+                  <div className="text-[30px] font-bold text-[#4DD4FF]">{p2.pairsWon}</div>
+                </div>
+              </div>
+              <div className="flex gap-3">
+                <button onClick={handleRematch} className="duel-btn-primary flex-1 rounded-2xl py-3.5 text-base font-bold">
+                  Rematch
+                </button>
+                <button onClick={() => router.push("/")} className="duel-btn-ghost rounded-2xl px-4.5 py-3.5 text-base font-semibold">
+                  New setup
+                </button>
               </div>
             </div>
-          );
-        })}
-      </div>
+          </div>
+        )}
 
-      <MoveHistory gameId={id} />
-
-      {celebrate && (
-        <WinnerOverlay winners={winners} onClose={() => setCelebrate(false)} />
-      )}
+      {showWelcome && <RulesModal onClose={() => setShowWelcome(false)} />}
     </div>
   );
 }
 
-function WinnerOverlay({
-  winners,
-  onClose,
+function PlayerPanel({
+  player,
+  color,
+  align,
+  active,
+  limit,
 }: {
-  winners: { playerId: string; name: string }[];
-  onClose: () => void;
+  player: { playerId: string; name: string; pairsWon: number; penalties: number };
+  color: string;
+  align: "left" | "right";
+  active: boolean;
+  limit: number;
 }) {
+  const pips = Array.from({ length: limit }, (_, i) => i < player.penalties);
+  const justify = align === "right" ? "justify-end" : "justify-start";
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
-      <Confetti />
-      <div className="glass scale-in relative z-10 mx-4 max-w-sm p-8 text-center">
-        <div className="text-5xl">🏆</div>
-        <h2 className="font-display mt-3 text-2xl font-semibold text-white">
-          {winners.length > 1 ? "It's a tie!" : "We have a winner!"}
-        </h2>
-        <div className="mt-4 flex justify-center -space-x-3">
-          {winners.map((w) => (
-            <Avatar key={w.playerId} id={w.playerId} name={w.name} size={56} ring />
-          ))}
-        </div>
-        <p className="font-display mt-3 text-lg font-medium text-white">{winners.map((w) => w.name).join(" & ")}</p>
-        <div className="mt-6 flex justify-center gap-3">
-          <button onClick={onClose} className="btn-ghost text-sm">
-            Keep watching
-          </button>
-          <Link href="/" className="btn-primary text-sm">
-            Back to lobby
-          </Link>
-        </div>
+    <div
+      className={`rounded-[18px] border p-4 transition-all ${align === "right" ? "text-right" : "text-left"} ${
+        active ? "duel-pulse-active" : ""
+      }`}
+      style={{
+        background: active ? (align === "left" ? "rgba(255,92,138,.14)" : "rgba(77,212,255,.14)") : "rgba(255,255,255,.05)",
+        borderColor: active ? color : "rgba(255,255,255,.08)",
+        boxShadow: active ? `0 0 26px ${align === "left" ? "rgba(255,92,138,.3)" : "rgba(77,212,255,.3)"}` : "none",
+      }}
+    >
+      <div className={`flex min-w-0 items-center gap-2 ${justify}`}>
+        {align === "left" && <span className="h-2.5 w-2.5 flex-none rounded-full" style={{ background: color }} />}
+        <span className="truncate text-[16px] font-bold">{player.name}</span>
+        {align === "right" && <span className="h-2.5 w-2.5 flex-none rounded-full" style={{ background: color }} />}
+      </div>
+
+      <div className="mt-1 text-[32px] font-bold leading-none" style={{ color }}>
+        {player.pairsWon}
+      </div>
+
+      <div className="mt-3 text-[11px] font-semibold tracking-wide text-[#B7AFD6]">PENALTIES</div>
+      <div className={`mt-1.5 flex flex-wrap gap-1.5 ${justify}`}>
+        {pips.map((filled, i) => (
+          <span
+            key={i}
+            className="h-[13px] w-[13px] flex-none rounded"
+            style={{
+              background: filled ? "#FF6B6B" : "rgba(255,255,255,.12)",
+              boxShadow: filled ? "0 0 8px rgba(255,107,107,.6)" : "none",
+            }}
+          />
+        ))}
       </div>
     </div>
-  );
-}
-
-function MoveHistory({ gameId }: { gameId: string }) {
-  const [moves, setMoves] = useState<Awaited<ReturnType<typeof api.listMoves>>>([]);
-
-  useEffect(() => {
-    let cancelled = false;
-    async function load() {
-      try {
-        const data = await api.listMoves(gameId);
-        if (!cancelled) setMoves(data);
-      } catch {
-        // move history is supplementary; ignore errors here
-      }
-    }
-    load();
-    const timer = setInterval(load, POLL_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, [gameId]);
-
-  if (moves.length === 0) return null;
-
-  return (
-    <details className="glass fade-in-up p-4 text-sm">
-      <summary className="cursor-pointer font-display font-medium text-white">Move history ({moves.length})</summary>
-      <ul className="mt-3 space-y-1.5 text-slate-400">
-        {moves.map((m) => (
-          <li key={m._id} className="flex items-center gap-2">
-            <span>{m.wasMatch ? "✅" : "❌"}</span>
-            <span className="text-slate-500">#{m.turnNumber}</span>
-            <span className="font-medium text-slate-300">{m.playerId.name}</span>
-            <span>{m.wasMatch ? "matched a pair" : "no match"}</span>
-          </li>
-        ))}
-      </ul>
-    </details>
   );
 }

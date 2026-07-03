@@ -38,6 +38,111 @@ body {
   font-family: var(--font-display), var(--font-body), sans-serif;
 }
 
+/* ---------- Duel screens (setup / board) ---------- */
+/* Scoped to a wrapper div on those two pages only - see app/fonts.ts's
+   `duel` export. Everything else (/players, /leaderboard) keeps the
+   Baloo_2 + Inter pairing above untouched. */
+
+.duel-scope {
+  font-family: var(--font-duel), system-ui, sans-serif;
+  background: #16122e;
+  color: #f5f2ff;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+@keyframes duelFloat {
+  0%,
+  100% {
+    transform: translate(0, 0) scale(1);
+  }
+  50% {
+    transform: translate(24px, -30px) scale(1.08);
+  }
+}
+
+@keyframes duelPulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(255, 255, 255, 0);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(255, 255, 255, 0.06);
+  }
+}
+
+@keyframes duelPop {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(0.92);
+  }
+}
+
+@keyframes duelRise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.duel-blob {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(20px);
+  pointer-events: none;
+  animation: duelFloat 14s ease-in-out infinite;
+}
+
+/* Deliberately has no `background` - Tailwind v4 utilities live in a
+   cascade layer, and an unlayered rule here would always beat a `bg-[...]`
+   utility on the same element regardless of source order. Each usage sets
+   its own background via a Tailwind class instead. */
+.duel-panel {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(6px);
+  border-radius: 24px;
+  animation: duelRise 0.4s ease both;
+}
+
+.duel-btn-primary {
+  background: linear-gradient(135deg, #7c5cff, #ff5c8a);
+  color: #fff;
+  box-shadow: 0 12px 30px rgba(124, 92, 255, 0.4);
+  transition: filter 0.15s ease;
+}
+
+.duel-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.duel-btn-ghost {
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f5f2ff;
+  transition: background 0.15s ease;
+}
+
+.duel-btn-ghost:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.duel-pulse-active {
+  animation: duelPulse 2.2s ease-in-out infinite;
+}
+
+.duel-card-pop {
+  animation: duelPop 0.6s ease-out;
+}
+
 /* ---------- Layout building blocks ---------- */
 
 .glass {

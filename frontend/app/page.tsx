@@ -1,256 +1,271 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { api, ApiRequestError, Game, Player } from "@/lib/api";
-import Avatar from "@/components/Avatar";
-import StatusBadge from "@/components/StatusBadge";
+import { api, ApiRequestError, Theme } from "@/lib/api";
+import { duel } from "./fonts";
+import RulesModal from "@/components/RulesModal";
 
-export default function LobbyPage() {
+const THEMES: { key: Theme; label: string; sample: string }[] = [
+  { key: "emoji", label: "Emoji", sample: "🎈" },
+  { key: "symbols", label: "Symbols", sample: "★" },
+  { key: "numbers", label: "Numbers", sample: "7" },
+  { key: "shapes", label: "Shapes", sample: "◆" },
+  { key: "cards", label: "Cards", sample: "🂡" },
+];
+
+const GRIDS = {
+  "6x6": { rows: 6, cols: 6, label: "Classic", detail: "6 × 6 · 18 pairs" },
+  "8x8": { rows: 8, cols: 8, label: "Hard", detail: "8 × 8 · 32 pairs" },
+  "10x10": { rows: 10, cols: 10, label: "Epic", detail: "10 × 10 · 50 pairs" },
+} as const;
+type GridKey = keyof typeof GRIDS;
+
+export default function DuelSetupPage() {
   const router = useRouter();
-  const [players, setPlayers] = useState<Player[]>([]);
-  const [games, setGames] = useState<Game[]>([]);
+  const [p1Name, setP1Name] = useState("");
+  const [p2Name, setP2Name] = useState("");
+  const [theme, setTheme] = useState<Theme>("emoji");
+  const [gridKey, setGridKey] = useState<GridKey>("6x6");
+  const [penaltyLimit, setPenaltyLimit] = useState(5);
+  const [matchGoAgain, setMatchGoAgain] = useState(true);
+  const [confetti, setConfetti] = useState(true);
+  const [showSettings, setShowSettings] = useState(false);
+  const [showWelcome, setShowWelcome] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
 
-  const [hostPlayerId, setHostPlayerId] = useState("");
-  const [rows, setRows] = useState(2);
-  const [cols, setCols] = useState(4);
-
-  const [joinPlayerId, setJoinPlayerId] = useState<Record<string, string>>({});
-
-  async function refresh() {
-    try {
-      const [p, g] = await Promise.all([api.listPlayers(), api.listGames()]);
-      setPlayers(p);
-      setGames(g);
-      if (!hostPlayerId && p.length) setHostPlayerId(p[0]._id);
-    } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : "Failed to load lobby data");
-    }
-  }
-
-  useEffect(() => {
-    refresh();
-    // Intentionally runs once on mount only; refresh() is also called
-    // explicitly after each mutation (create/join/start).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  async function handleCreateGame(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleStart() {
     setError(null);
+    setStarting(true);
     try {
-      const game = await api.createGame({ rows, cols, hostPlayerId });
-      await refresh();
+      const g = GRIDS[gridKey];
+      localStorage.setItem("duel:confetti", confetti ? "1" : "0");
+      const game = await api.createDuel({
+        p1Name,
+        p2Name,
+        rows: g.rows,
+        cols: g.cols,
+        theme,
+        penaltyLimit,
+        matchGoAgain,
+      });
       router.push(`/games/${game._id}`);
     } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : "Failed to create game");
+      setError(err instanceof ApiRequestError ? err.message : "Failed to start the duel");
+      setStarting(false);
     }
   }
-
-  async function handleJoin(gameId: string) {
-    const playerId = joinPlayerId[gameId];
-    if (!playerId) return;
-    setError(null);
-    try {
-      await api.joinGame(gameId, playerId);
-      await refresh();
-    } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : "Failed to join game");
-    }
-  }
-
-  async function handleStart(gameId: string) {
-    setError(null);
-    try {
-      await api.startGame(gameId);
-      router.push(`/games/${gameId}`);
-    } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : "Failed to start game");
-    }
-  }
-
-  const waitingOrActive = games.filter((g) => g.status === "waiting" || g.status === "active");
-  const finished = games.filter((g) => g.status === "completed" || g.status === "cancelled");
 
   return (
-    <div className="space-y-10">
-      <div className="fade-in-up">
-        <p className="text-sm font-medium uppercase tracking-widest text-violet-400">Welcome back</p>
-        <h1 className="font-display text-4xl font-semibold text-white">Find a table, flip some cards 🎴</h1>
-      </div>
+    <div className={`duel-scope px-5 pb-12 pt-7 ${duel.variable}`}>
+      <div className="relative min-h-screen overflow-hidden">
+        <div
+          className="duel-blob"
+          style={{ top: -120, left: -100, width: 420, height: 420, background: "radial-gradient(circle at 30% 30%, #7C5CFF, transparent 70%)", opacity: 0.5 }}
+        />
+        <div
+          className="duel-blob"
+          style={{ bottom: -160, right: -120, width: 480, height: 480, background: "radial-gradient(circle at 60% 40%, #FF5C8A, transparent 70%)", opacity: 0.45, animationDuration: "18s", animationDirection: "reverse" }}
+        />
+        <div
+          className="duel-blob"
+          style={{ top: "40%", right: "12%", width: 280, height: 280, background: "radial-gradient(circle at 50% 50%, #4DD4FF, transparent 70%)", opacity: 0.28, animationDuration: "22s" }}
+        />
 
-      {error && (
-        <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">{error}</div>
-      )}
+        <div className="relative z-[2] mx-auto max-w-[1000px]">
+          <div className="mb-6 text-center">
+            <div className="flex items-center justify-center gap-3">
+              <span className="text-3xl">🃏</span>
+              <h1 className="m-0 text-[34px] font-bold leading-none tracking-tight">Memory Duel</h1>
+            </div>
+            <p className="mt-1.5 text-[15px] font-normal text-[#B7AFD6]">
+              Two players. Flip smart — or take the penalty.
+            </p>
+          </div>
 
-      <section className="glass fade-in-up p-6">
-        <h2 className="font-display mb-4 text-xl font-semibold text-white">🎲 Create a game</h2>
-        {players.length === 0 ? (
-          <p className="text-sm text-slate-400">
-            No players yet — add one on the{" "}
-            <a className="text-violet-400 underline hover:text-violet-300" href="/players">
+          <div className="duel-panel mx-auto mt-2 max-w-[560px] bg-white/5 p-7 shadow-[0_24px_60px_rgba(10,5,30,0.4)]">
+            {error && (
+              <div className="mb-5 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+                {error}
+              </div>
+            )}
+
+            <label className="mb-2.5 block text-[13px] font-semibold uppercase tracking-wide text-[#B7AFD6]">
               Players
-            </a>{" "}
-            page first.
-          </p>
-        ) : (
-          <form onSubmit={handleCreateGame} className="flex flex-wrap items-end gap-4">
-            <label className="flex flex-col text-sm text-slate-300">
-              Host player
-              <select
-                className="input-game mt-1.5"
-                value={hostPlayerId}
-                onChange={(e) => setHostPlayerId(e.target.value)}
-              >
-                {players.map((p) => (
-                  <option key={p._id} value={p._id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
             </label>
-            <label className="flex flex-col text-sm text-slate-300">
-              Rows
-              <input
-                type="number"
-                min={2}
-                max={6}
-                className="input-game mt-1.5 w-20"
-                value={rows}
-                onChange={(e) => setRows(Number(e.target.value))}
-              />
+            <div className="mb-6 flex gap-3">
+              <div className="flex flex-1 items-center gap-2.5 rounded-2xl border border-[#FF5C8A66] bg-[#FF5C8A1f] px-3.5">
+                <span className="h-3 w-3 flex-none rounded-full bg-[#FF5C8A] shadow-[0_0_10px_#FF5C8A]" />
+                <input
+                  value={p1Name}
+                  onChange={(e) => setP1Name(e.target.value)}
+                  placeholder="Player 1"
+                  maxLength={14}
+                  className="flex-1 bg-transparent py-3.5 text-base font-semibold text-white outline-none placeholder:text-white/40"
+                />
+              </div>
+              <div className="flex flex-1 items-center gap-2.5 rounded-2xl border border-[#4DD4FF66] bg-[#4DD4FF1f] px-3.5">
+                <span className="h-3 w-3 flex-none rounded-full bg-[#4DD4FF] shadow-[0_0_10px_#4DD4FF]" />
+                <input
+                  value={p2Name}
+                  onChange={(e) => setP2Name(e.target.value)}
+                  placeholder="Player 2"
+                  maxLength={14}
+                  className="flex-1 bg-transparent py-3.5 text-base font-semibold text-white outline-none placeholder:text-white/40"
+                />
+              </div>
+            </div>
+
+            <label className="mb-2.5 block text-[13px] font-semibold uppercase tracking-wide text-[#B7AFD6]">
+              Card style
             </label>
-            <label className="flex flex-col text-sm text-slate-300">
-              Cols
-              <input
-                type="number"
-                min={2}
-                max={6}
-                className="input-game mt-1.5 w-20"
-                value={cols}
-                onChange={(e) => setCols(Number(e.target.value))}
-              />
+            <div className="mb-6 grid grid-cols-5 gap-2.5">
+              {THEMES.map((t) => (
+                <button
+                  key={t.key}
+                  onClick={() => setTheme(t.key)}
+                  className={`flex flex-col items-center justify-center rounded-2xl border-2 py-3.5 transition-all ${
+                    theme === t.key ? "border-[#B98CFF] bg-[#7C5CFF40]" : "border-white/10 bg-white/5"
+                  }`}
+                >
+                  <span className="text-[26px] leading-none">{t.sample}</span>
+                  <span className="mt-1.5 text-xs font-semibold">{t.label}</span>
+                </button>
+              ))}
+            </div>
+
+            <label className="mb-2.5 block text-[13px] font-semibold uppercase tracking-wide text-[#B7AFD6]">
+              Board size
             </label>
-            <span className="rounded-full bg-white/5 px-3 py-1.5 text-xs font-medium text-slate-400">
-              {(rows * cols) / 2} pairs · {rows * cols} cards
-            </span>
-            <button type="submit" className="btn-primary">
-              Create game
+            <div className="mb-7 grid grid-cols-3 gap-2.5">
+              {(Object.keys(GRIDS) as GridKey[]).map((key) => {
+                const g = GRIDS[key];
+                return (
+                  <button
+                    key={key}
+                    onClick={() => setGridKey(key)}
+                    className={`flex flex-col items-center justify-center rounded-2xl border-2 py-4 transition-all ${
+                      gridKey === key ? "border-[#B98CFF] bg-[#7C5CFF40]" : "border-white/10 bg-white/5"
+                    }`}
+                  >
+                    <span className="text-[17px] font-bold">{g.label}</span>
+                    <span className="mt-0.5 text-xs font-medium text-[#B7AFD6]">{g.detail}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              onClick={handleStart}
+              disabled={starting}
+              className="duel-btn-primary w-full rounded-2xl py-4 text-lg font-bold disabled:opacity-60"
+            >
+              {starting ? "Starting…" : "Start the duel →"}
             </button>
-          </form>
-        )}
-      </section>
+            <button
+              onClick={() => setShowSettings(true)}
+              className="mx-auto mt-4 block text-sm font-medium text-[#B7AFD6] underline decoration-[#B7AFD6]/50 underline-offset-4 hover:text-white"
+            >
+              ⚙ Additional settings
+            </button>
+          </div>
+        </div>
 
-      <section className="fade-in-up">
-        <h2 className="font-display mb-4 text-xl font-semibold text-white">Tables</h2>
-        {waitingOrActive.length === 0 && finished.length === 0 && (
-          <p className="rounded-xl border border-dashed border-white/10 px-4 py-8 text-center text-sm text-slate-500">
-            No games yet — create the first one above. 👆
-          </p>
-        )}
+        {showSettings && (
+          <div className="fixed inset-0 z-[55] flex items-center justify-center bg-[#0c071c]/72 p-6 backdrop-blur-md">
+            <div className="duel-panel w-full max-w-[420px] rounded-[26px] bg-[#1e163afa] p-[30px] shadow-[0_30px_80px_rgba(0,0,0,0.5)]">
+              <div className="mb-5 flex items-center justify-between">
+                <h2 className="m-0 text-xl font-bold">⚙ Additional settings</h2>
+                <button
+                  onClick={() => setShowSettings(false)}
+                  className="h-8 w-8 rounded-[10px] bg-white/10 text-lg text-[#B7AFD6] hover:bg-white/20"
+                >
+                  ✕
+                </button>
+              </div>
 
-        {waitingOrActive.length > 0 && (
-          <div className="grid gap-4 sm:grid-cols-2">
-            {waitingOrActive.map((g) => (
-              <GameCard
-                key={g._id}
-                game={g}
-                players={players}
-                joinPlayerId={joinPlayerId[g._id] || ""}
-                onJoinPlayerChange={(pid) => setJoinPlayerId({ ...joinPlayerId, [g._id]: pid })}
-                onJoin={() => handleJoin(g._id)}
-                onStart={() => handleStart(g._id)}
+              <div className="flex items-center justify-between gap-3.5 border-b border-white/10 py-3.5">
+                <div>
+                  <div className="text-[15px] font-semibold">Penalty limit</div>
+                  <div className="text-xs text-[#B7AFD6]">Reach this many and you lose.</div>
+                </div>
+                <div className="flex flex-none items-center gap-3.5">
+                  <button
+                    onClick={() => setPenaltyLimit((n) => Math.max(1, n - 1))}
+                    className="h-[34px] w-[34px] rounded-[10px] border border-white/20 bg-white/5 text-xl font-bold leading-none hover:bg-white/15"
+                  >
+                    −
+                  </button>
+                  <span className="min-w-[26px] text-center text-xl font-bold">{penaltyLimit}</span>
+                  <button
+                    onClick={() => setPenaltyLimit((n) => Math.min(10, n + 1))}
+                    className="h-[34px] w-[34px] rounded-[10px] border border-white/20 bg-white/5 text-xl font-bold leading-none hover:bg-white/15"
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+
+              <ToggleRow
+                title="Winner goes again"
+                subtitle="Keep your turn after a match."
+                on={matchGoAgain}
+                onToggle={() => setMatchGoAgain((v) => !v)}
               />
-            ))}
+              <ToggleRow
+                title="Confetti celebrations"
+                subtitle="Bursts on matches and wins."
+                on={confetti}
+                onToggle={() => setConfetti((v) => !v)}
+                last
+              />
+
+              <button
+                onClick={() => setShowSettings(false)}
+                className="duel-btn-primary mt-5 w-full rounded-2xl py-3.5 text-base font-bold"
+              >
+                Done
+              </button>
+            </div>
           </div>
         )}
 
-        {finished.length > 0 && (
-          <>
-            <h3 className="mb-3 mt-8 text-sm font-medium uppercase tracking-wide text-slate-500">Past games</h3>
-            <div className="grid gap-4 sm:grid-cols-2">
-              {finished.map((g) => (
-                <GameCard key={g._id} game={g} players={players} joinPlayerId="" onJoinPlayerChange={() => {}} onJoin={() => {}} onStart={() => {}} />
-              ))}
-            </div>
-          </>
-        )}
-      </section>
+        {showWelcome && <RulesModal onClose={() => setShowWelcome(false)} />}
+      </div>
     </div>
   );
 }
 
-function GameCard({
-  game: g,
-  players,
-  joinPlayerId,
-  onJoinPlayerChange,
-  onJoin,
-  onStart,
+function ToggleRow({
+  title,
+  subtitle,
+  on,
+  onToggle,
+  last,
 }: {
-  game: Game;
-  players: Player[];
-  joinPlayerId: string;
-  onJoinPlayerChange: (id: string) => void;
-  onJoin: () => void;
-  onStart: () => void;
+  title: string;
+  subtitle: string;
+  on: boolean;
+  onToggle: () => void;
+  last?: boolean;
 }) {
   return (
-    <div className="glass glass-hover p-5">
-      <div className="flex items-center justify-between gap-2">
-        <span className="font-display text-lg font-semibold text-white">
-          {g.boardSize.rows}×{g.boardSize.cols} board
-        </span>
-        <StatusBadge status={g.status} />
+    <div className={`flex items-center justify-between gap-3.5 py-3.5 ${last ? "" : "border-b border-white/10"}`}>
+      <div>
+        <div className="text-[15px] font-semibold">{title}</div>
+        <div className="text-xs text-[#B7AFD6]">{subtitle}</div>
       </div>
-
-      <div className="mt-3 flex items-center -space-x-2">
-        {g.players.length === 0 && <span className="text-sm text-slate-500">No players yet</span>}
-        {g.players.map((p) => (
-          <div key={p.playerId} className="group relative">
-            <Avatar id={p.playerId} name={p.name} size={34} ring />
-          </div>
-        ))}
-        {g.players.length > 0 && (
-          <span className="pl-4 text-xs text-slate-400">
-            {g.players.map((p) => `${p.name} (${p.pairsWon})`).join(" · ")}
-          </span>
-        )}
-      </div>
-
-      {g.status === "waiting" && (
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <select
-            className="input-game text-sm"
-            value={joinPlayerId}
-            onChange={(e) => onJoinPlayerChange(e.target.value)}
-          >
-            <option value="">Select player…</option>
-            {players
-              .filter((p) => !g.players.some((gp) => gp.playerId === p._id))
-              .map((p) => (
-                <option key={p._id} value={p._id}>
-                  {p.name}
-                </option>
-              ))}
-          </select>
-          <button onClick={onJoin} disabled={!joinPlayerId} className="btn-ghost text-sm">
-            Join
-          </button>
-          {g.players.length >= 2 && (
-            <button onClick={onStart} className="btn-primary text-sm">
-              ▶ Start
-            </button>
-          )}
-        </div>
-      )}
-
-      {g.status !== "waiting" && (
-        <a href={`/games/${g._id}`} className="btn-ghost mt-4 inline-block text-sm">
-          {g.status === "active" ? "▶ Continue watching" : "View recap"}
-        </a>
-      )}
+      <button
+        onClick={onToggle}
+        className="relative h-7 w-12 flex-none rounded-full transition-colors"
+        style={{ background: on ? "#45E0A8" : "rgba(255,255,255,.15)" }}
+      >
+        <span
+          className="absolute left-[3px] top-[3px] h-[22px] w-[22px] rounded-full bg-white transition-transform"
+          style={{ transform: on ? "translateX(20px)" : "translateX(0)" }}
+        />
+      </button>
     </div>
   );
 }
